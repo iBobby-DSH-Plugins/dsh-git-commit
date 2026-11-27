@@ -7,7 +7,7 @@ import { git } from '../lib/core/git.js';
 import { GitCommitService } from '../lib/core/service.js';
 import { InstructionStore } from '../lib/core/store.js';
 import { ModelConcurrency } from '../lib/core/model-concurrency.js';
-import { DEFAULT_MODEL_CONCURRENCY, modelConcurrencyKey } from '../lib/protocol.js';
+import { DEFAULT_IGNORED_SUBREPOSITORY_DIRS, DEFAULT_MODEL_CONCURRENCY, modelConcurrencyKey } from '../lib/protocol.js';
 
 const model = (name, provider = 'fixture') => ({ provider, model: name });
 const host = {
@@ -114,10 +114,11 @@ test('ignored directory names prune any depth and protect grouped staging withou
   await writeFile(join(main, own, 'tracked'), 'original\n');
   await git(main, ['add', '--', own + '/tracked']);
   await git(main, ['commit', '-m', 'track a file in a future ignored directory']);
-  const [ignored, decoy, scratch] = await Promise.all([
+  const [ignored, decoy, scratch, dependency] = await Promise.all([
     repo(join(main, own, 'repo')),
     repo(join(main, 'cache-copy', 'repo')),
     repo(join(main, 'areas', '.agent-work', 'scratch')),
+    repo(join(main, 'areas', 'node_modules', 'dependency')),
   ]);
   await mkdir(join(main, own, 'invalid'), { recursive: true });
   await writeFile(join(main, own, 'invalid', '.git'), 'invalid git marker\n');
@@ -125,16 +126,16 @@ test('ignored directory names prune any depth and protect grouped staging withou
   const group = () => service.workspaceRepositories({ cwd: main });
   const save = patch => service.saveSettings({ cwd: main, patch });
   const baseline = await preview();
-  assert.deepEqual(baseline.ignoredSubrepositoryDirs, ['.agent-work']);
+  assert.deepEqual(baseline.ignoredSubrepositoryDirs, DEFAULT_IGNORED_SUBREPOSITORY_DIRS);
   assert.deepEqual(baseline.children.map(child => child.root), [ignored, decoy]);
   assert.match(baseline.scanError, /invalid/);
   await save({ subrepositorySelection: { 'areas/cache/repo': false } });
   assert.deepEqual((await save({ ignoredSubrepositoryDirs: [' .agent-work ', 'cache', 'cache'] })).ignoredSubrepositoryDirs, ['.agent-work', 'cache']);
   const pruned = await preview();
-  assert.deepEqual(pruned.children.map(child => child.root), [decoy], 'even the preview skips ignored names, not prefixes');
+  assert.deepEqual(pruned.children.map(child => child.root), [dependency, decoy], 'explicit rules replace the defaults and match names, not prefixes');
   assert.equal(pruned.scanError, undefined, 'the invalid .git under the ignored directory is not visited');
   assert.deepEqual((await new InstructionStore(join(base, 'settings.json')).get(main)).ignoredSubrepositoryDirs, ['.agent-work', 'cache']);
-  assert.deepEqual((await service.settings({ cwd: ignored })).ignoredSubrepositoryDirs, ['.agent-work'], 'rules are workspace-local');
+  assert.deepEqual((await service.settings({ cwd: ignored })).ignoredSubrepositoryDirs, DEFAULT_IGNORED_SUBREPOSITORY_DIRS, 'rules are workspace-local');
   for (const invalid of [['areas/cache'], ['..'], ['cache\\repo'], [2]])
     await assert.rejects(save({ ignoredSubrepositoryDirs: invalid }), /directory name/);
 
@@ -155,11 +156,49 @@ test('ignored directory names prune any depth and protect grouped staging withou
   assert.equal(await git(main, ['show', 'HEAD:' + own + '/tracked']), 'ignore this worktree edit\n');
 
   await save({ ignoredSubrepositoryDirs: [] });
-  assert.deepEqual((await preview()).children.map(child => child.root), [scratch, ignored, decoy]);
-  assert.deepEqual((await group()).children.map(child => child.root), [scratch, decoy], 'checkbox choice survives hiding and showing');
+  assert.deepEqual((await preview()).children.map(child => child.root), [scratch, ignored, dependency, decoy]);
+  assert.deepEqual((await group()).children.map(child => child.root), [scratch, dependency, decoy], 'checkbox choice survives hiding and showing');
   await save({ ignoredSubrepositoryDirs: null, includeSubrepositories: false });
   assert.deepEqual((await group()).children, []);
   assert.deepEqual((await preview()).children.map(child => child.root), [ignored, decoy]);
+}));
+
+test('expanded defaults prune common trees and a workspace can opt tracked vendor files and nested repositories back in', async () => fixture(async (base, service) => {
+  const main = await repo(join(base, 'workspace'));
+  const tracked = ['packages/vendor/maintained.txt', 'packages/build/template.txt'];
+  for (const directory of ['packages/vendor', 'packages/build']) await mkdir(join(main, directory), { recursive: true });
+  for (const path of tracked) await writeFile(join(main, path), 'original\n');
+  await git(main, ['add', '--', ...tracked]);
+  await git(main, ['commit', '-m', 'track maintained vendor and build files']);
+  const child = await repo(join(main, 'packages/vendor/tool'));
+  for (const path of tracked) await writeFile(join(main, path), 'original\nupdated\n');
+
+  const preview = () => service.workspaceRepositories({ cwd: main, discover: true });
+  const scope = { cwd: main, workspaceCwd: main };
+  const defaults = (await preview()).ignoredSubrepositoryDirs;
+  assert.deepEqual(defaults, [
+    '.agent-work', 'node_modules', '.pnpm-store', '.venv', '__pycache__',
+    '.svelte-kit', '.wrangler', '.cache', 'target', '.build', 'build', 'dist', 'out', 'vendor',
+    'git-worktree', 'worktrees', '.worktrees',
+  ]);
+  assert.deepEqual((await preview()).children, []);
+  assert.equal((await service.status(scope)).hasChanges, false);
+
+  const override = defaults.filter(name => name !== 'vendor');
+  await service.saveSettings({ cwd: main, patch: { ignoredSubrepositoryDirs: override } });
+  assert.deepEqual((await new InstructionStore(join(base, 'settings.json')).get(main)).ignoredSubrepositoryDirs, override);
+  assert.deepEqual((await service.settings({ cwd: child })).ignoredSubrepositoryDirs, defaults, 'the nested workspace keeps its own defaults');
+  assert.deepEqual((await preview()).children.map(entry => entry.root), [child]);
+  assert.equal((await service.status(scope)).additions, 1, 'vendor files are counted but build files remain excluded');
+  const result = await service.commit({ ...scope, message: 'test: include maintained vendor files' });
+  assert.equal(result.success, true, result.error);
+  assert.equal(await git(main, ['show', 'HEAD:' + tracked[0]]), 'original\nupdated\n');
+  assert.equal(await git(main, ['show', 'HEAD:' + tracked[1]]), 'original\n');
+
+  await service.saveSettings({ cwd: main, patch: { ignoredSubrepositoryDirs: null } });
+  const restored = await preview();
+  assert.deepEqual(restored.ignoredSubrepositoryDirs, defaults);
+  assert.deepEqual(restored.children, []);
 }));
 
 test('group staging excludes nested roots under ignored directories without a partial add failure', async () => fixture(async (base, service) => {

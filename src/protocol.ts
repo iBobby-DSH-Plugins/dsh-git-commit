@@ -33,7 +33,11 @@ export interface GitWorkspace {
 
 export const DEFAULT_MODEL_CONCURRENCY = 4
 export const DEFAULT_RETRY_COUNT = 1
-export const DEFAULT_IGNORED_SUBREPOSITORY_DIRS = ['.agent-work'] as const
+export const DEFAULT_IGNORED_SUBREPOSITORY_DIRS = [
+  '.agent-work', 'node_modules', '.pnpm-store', '.venv', '__pycache__',
+  '.svelte-kit', '.wrangler', '.cache', 'target', '.build', 'build', 'dist', 'out', 'vendor',
+  'git-worktree', 'worktrees', '.worktrees',
+] as const
 
 export function normalizeIgnoredDirectoryName(value: unknown) {
   if (typeof value !== 'string') return undefined

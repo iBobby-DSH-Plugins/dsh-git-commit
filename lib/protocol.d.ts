@@ -36,7 +36,7 @@ export interface GitWorkspace {
 }
 export declare const DEFAULT_MODEL_CONCURRENCY = 4;
 export declare const DEFAULT_RETRY_COUNT = 1;
-export declare const DEFAULT_IGNORED_SUBREPOSITORY_DIRS: readonly [".agent-work"];
+export declare const DEFAULT_IGNORED_SUBREPOSITORY_DIRS: readonly [".agent-work", "node_modules", ".pnpm-store", ".venv", "__pycache__", ".svelte-kit", ".wrangler", ".cache", "target", ".build", "build", "dist", "out", "vendor", "git-worktree", "worktrees", ".worktrees"];
 export declare function normalizeIgnoredDirectoryName(value: unknown): string | undefined;
 export declare const modelConcurrencyKey: ({ provider, model }: GitModelSelection) => string;
 /** Provider usage totals and local monotonic timings across at most two LLM calls. */

@@ -9,7 +9,15 @@ The settings page has two tabs at its top:
 
 The preview recursively finds independent Git worktrees, excluding symlinked directories, submodules and linked worktrees. Inclusion and individual checkbox choices are saved for the Session's effective directory; model and instruction overrides are saved for the canonical Git root. An explicit off choice is saved; workspaces with no saved choice use the on default. The position-reset action remains under **Plugins → dsh-git-commit**.
 
-**Ignore subpaths** matches whole directory names at any depth, not relative paths or glob patterns. It defaults to `.agent-work`. Add a name with Enter or **Add**, remove a name with **×**, or choose **Restore defaults**. Changes are saved for the current workspace and refresh the settings list, floating panel and batch scope. Grouped status and automatic staging skip these directories, while files you explicitly stage still take precedence. Opening a pruned repository directly is unaffected.
+**Ignore subpaths** matches whole directory names at any depth, not relative paths or glob patterns. The default names are:
+
+- Dependencies and caches: `node_modules`, `.pnpm-store`, `.venv`, `__pycache__`, `.cache`, `vendor`.
+- Build output and tooling: `.svelte-kit`, `.wrangler`, `target`, `.build`, `build`, `dist`, `out`.
+- Plugin and worktree directories: `.agent-work`, `git-worktree`, `worktrees`, `.worktrees`.
+
+An explicitly saved list replaces the defaults for that workspace and is kept as-is. Add a name with Enter or **Add**, remove a name with **×**, or choose **Restore defaults** to use the current defaults again. Changes refresh the workspace's settings list, floating panel and batch scope.
+
+Grouped status and automatic staging skip these directories even when they contain tracked files. If a workspace keeps maintained files under a name such as `vendor` or `build`, remove that name from its list. Files you explicitly stage still take precedence. Ignoring a name never deletes files and does not affect opening a pruned repository directly.
 
 When a subrepository is opened directly, a missing model or instruction uses the same global rules as before. When operated from a main repository's floating panel, each missing setting falls back to that main repository: **child model override → main model override → global model override → DSH default → first configured model**. A nonempty child instruction replaces the main instruction; the child's explicitly set global-instruction checkbox takes precedence over the main checkbox. When there is no main Git repository, there is no intermediate fallback.
 

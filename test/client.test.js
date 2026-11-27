@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { DEFAULT_IGNORED_SUBREPOSITORY_DIRS } from '../lib/protocol.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -81,7 +82,7 @@ function clientHarness({ initial = 'one', failSave = false, initialHide = false,
   const includesChildren = cwd => includes[cwd] !== false;
   const excludedPaths = new Map();
   const ignoredDirectories = new Map();
-  const ignoredFor = cwd => ignoredDirectories.get(cwd) ?? ['.agent-work'];
+  const ignoredFor = cwd => ignoredDirectories.get(cwd) ?? DEFAULT_IGNORED_SUBREPOSITORY_DIRS;
   const childRoots = new Set(Object.values(subrepositories).flat().map(entry => entry.root));
   const isRepo = cwd => cwd?.includes('repo-one') || childRoots.has(cwd);
   const settingsFor = cwd => ({ ...saved, modelConcurrency: saved.modelConcurrency ?? {}, includeSubrepositories: includesChildren(cwd),
@@ -203,7 +204,7 @@ function clientHarness({ initial = 'one', failSave = false, initialHide = false,
           if(['repositoryInstruction','inheritGlobal','repositoryModel'].includes(key)) {
             if(payload.cwd?.includes('repo-one'))repoConfig[key]=val;
           } else if (key==='includeSubrepositories') includes[payload.cwd]=val;
-          else if (key==='ignoredSubrepositoryDirs') ignoredDirectories.set(payload.cwd, val ?? ['.agent-work']);
+          else if (key==='ignoredSubrepositoryDirs') ignoredDirectories.set(payload.cwd, val ?? DEFAULT_IGNORED_SUBREPOSITORY_DIRS);
           else if (key==='subrepositorySelection') {
             const excluded = excludedPaths.get(payload.cwd) ?? new Set();
             for (const [path, selected] of Object.entries(val)) {
@@ -1358,7 +1359,7 @@ test('only checked subrepositories are shown and batched, and the last unchecked
 
 test('ignore subpaths sits before the inventory and saves add, remove and default rules for the workspace', async () => {
   const cwd = '/example/repo-one';
-  const rows = ['.agent-work/scratch', 'area/vendor/hidden', 'vendor-copy/kept'].map(relativePath =>
+  const rows = ['.agent-work/scratch', 'area/artifacts/hidden', 'area/vendor/source', 'node_modules/dependency', 'artifacts-copy/kept'].map(relativePath =>
     ({ root: cwd + '/' + relativePath, relativePath, name: relativePath.split('/').at(-1) }));
   const delayedScan = Promise.withResolvers();
   let holdNextGroupScan = false;
@@ -1376,6 +1377,7 @@ test('ignore subpaths sits before the inventory and saves add, remove and defaul
     (textOf(node) === label || node.props['aria-label'] === label))[0];
   const input = () => readVirtualDom(t.render(settings), node => node.type === 'input' &&
     node.props['aria-label'] === 'Directory name (e.g. .agent-work)')[0];
+  const defaultToggle = `Ignore subpaths (${DEFAULT_IGNORED_SUBREPOSITORY_DIRS.length})`;
   const listed = () => readVirtualDom(t.render(settings), node => node.type === 'li').map(row => textOf(row).trim());
   const shown = () => readVirtualDom(t.render(panel), node => node.props?.className === 'dgc-repository-name').map(textOf);
   const renderAfterSave = async () => { await t.settle(); t.render(settings); await t.settle(); t.render(panel); };
@@ -1384,32 +1386,32 @@ test('ignore subpaths sits before the inventory and saves add, remove and defaul
     t.render(panel); await t.settle(); t.render(panel);
     t.render(settings); await t.settle(); t.render(settings); await t.settle();
     const overview = textOf(t.render(settings));
-    assert.ok(overview.indexOf('Include subrepositories') < overview.indexOf('Ignore subpaths (1)'));
-    assert.ok(overview.indexOf('Ignore subpaths (1)') < overview.indexOf('area/vendor/hidden'));
-    assert.deepEqual(listed(), ['area/vendor/hidden', 'vendor-copy/kept']);
+    assert.ok(overview.indexOf('Include subrepositories') < overview.indexOf(defaultToggle));
+    assert.ok(overview.indexOf(defaultToggle) < overview.indexOf('area/artifacts/hidden'));
+    assert.deepEqual(listed(), ['area/artifacts/hidden', 'artifacts-copy/kept']);
     t.advanceTime(900); t.fireIntervals(900); await t.settle();
     const mainReads = () => t.calls.filter(call => call.method === 'status' && call.payload.cwd === cwd).length;
     const beforeRulesChanged = mainReads();
     holdNextGroupScan = true;
     t.fireIntervals(30000); await t.settle();
     assert.ok(staleGroup?.children.some(child => child.name === 'hidden'));
-    assert.equal(button('Ignore subpaths (1)').props['aria-expanded'], false);
-    button('Ignore subpaths (1)').props.onClick();
-    assert.equal(button('Ignore subpaths (1)').props['aria-expanded'], true);
-    input().props.onChange({ target: { value: 'area/vendor' } });
+    assert.equal(button(defaultToggle).props['aria-expanded'], false);
+    button(defaultToggle).props.onClick();
+    assert.equal(button(defaultToggle).props['aria-expanded'], true);
+    input().props.onChange({ target: { value: 'area/artifacts' } });
     assert.equal(input().props['aria-invalid'], true);
     assert.equal(button('Add').props.disabled, true);
     input().props.onChange({ target: { value: ' .agent-work ' } });
     assert.equal(button('Add').props.disabled, true, 'trimmed duplicates cannot be added');
-    input().props.onChange({ target: { value: ' vendor ' } });
+    input().props.onChange({ target: { value: ' artifacts ' } });
     input().props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true } });
     assert.equal(ignoreWrites().length, 0, 'Enter confirms the IME composition, not the setting');
     input().props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false }, preventDefault() {} });
     await renderAfterSave();
     assert.deepEqual(ignoreWrites().map(call => JSON.parse(JSON.stringify(call.payload))), [
-      { cwd, patch: { ignoredSubrepositoryDirs: ['.agent-work', 'vendor'] } },
+      { cwd, patch: { ignoredSubrepositoryDirs: [...DEFAULT_IGNORED_SUBREPOSITORY_DIRS, 'artifacts'] } },
     ]);
-    assert.deepEqual(listed(), ['vendor-copy/kept']);
+    assert.deepEqual(listed(), ['artifacts-copy/kept']);
     assert.deepEqual(shown(), ['kept']);
     const groupReads = () => t.calls.filter(call => call.method === 'workspaceRepositories' && !call.payload.discover).length;
     const beforeLateReply = groupReads();
@@ -1420,17 +1422,22 @@ test('ignore subpaths sits before the inventory and saves add, remove and defaul
     t.advanceTime(900); t.fireIntervals(900); await t.settle();
     assert.equal(mainReads(), beforeRulesChanged + 1, 'rule changes invalidate status even with a fixed Git token');
     await readVirtualDom(t.render(panel), matchButton('Commit all repositories'))[0].props.onClick();
-    assert.deepEqual(t.calls.filter(call => call.method === 'commit').map(call => call.payload.cwd), [cwd, cwd + '/vendor-copy/kept']);
+    assert.deepEqual(t.calls.filter(call => call.method === 'commit').map(call => call.payload.cwd), [cwd, cwd + '/artifacts-copy/kept']);
 
-    button('Remove vendor').props.onClick(); await renderAfterSave();
-    assert.deepEqual(listed(), ['area/vendor/hidden', 'vendor-copy/kept']);
+    button('Remove artifacts').props.onClick(); await renderAfterSave();
+    assert.deepEqual(listed(), ['area/artifacts/hidden', 'artifacts-copy/kept']);
     assert.deepEqual(shown(), ['hidden', 'kept']);
     button('Remove .agent-work').props.onClick(); await renderAfterSave();
-    assert.deepEqual(listed(), ['.agent-work/scratch', 'area/vendor/hidden', 'vendor-copy/kept']);
-    assert.equal(button('Ignore subpaths (0)').props['aria-expanded'], true);
+    assert.deepEqual(listed(), ['.agent-work/scratch', 'area/artifacts/hidden', 'artifacts-copy/kept']);
+    button('Remove node_modules').props.onClick(); await renderAfterSave();
+    assert.deepEqual(listed(), ['.agent-work/scratch', 'area/artifacts/hidden', 'node_modules/dependency', 'artifacts-copy/kept']);
+    button('Remove vendor').props.onClick(); await renderAfterSave();
+    assert.deepEqual(listed(), ['.agent-work/scratch', 'area/artifacts/hidden', 'area/vendor/source', 'node_modules/dependency', 'artifacts-copy/kept']);
+    assert.ok(button('Ignore subpaths (' + (DEFAULT_IGNORED_SUBREPOSITORY_DIRS.length - 3) + ')').props['aria-expanded']);
     button('Restore defaults').props.onClick(); await renderAfterSave();
     assert.equal(ignoreWrites().at(-1).payload.patch.ignoredSubrepositoryDirs, null);
-    assert.deepEqual(listed(), ['area/vendor/hidden', 'vendor-copy/kept']);
+    assert.ok(button(defaultToggle));
+    assert.deepEqual(listed(), ['area/artifacts/hidden', 'artifacts-copy/kept']);
     assert.deepEqual(shown(), ['hidden', 'kept']);
   } finally { delayedScan.resolve(staleGroup); t.unmount(settings); t.unmount(panel); }
 });
