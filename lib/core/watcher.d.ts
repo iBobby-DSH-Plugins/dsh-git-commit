@@ -1,5 +1,6 @@
 import type { FSWatcher } from 'node:fs';
 export declare class RepoWatcher {
+    private onError?;
     repos: Map<string, {
         token: number;
         handles: FSWatcher[];
@@ -7,7 +8,7 @@ export declare class RepoWatcher {
         first: number;
     }>;
     seed: number;
-    constructor();
+    constructor(onError?: ((root: string, stage: string, error: unknown) => Promise<void>) | undefined);
     token(root: string): Promise<number>;
     close(): void;
 }

@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { apply, inject } from '../lib/index.js';
 import { generateMessage } from '../lib/core/message.js';
 
@@ -7,7 +10,11 @@ import { generateMessage } from '../lib/core/message.js';
 // does not inject webServer. A new Connection RPC channel accessed that property
 // and threw even when the caller listed webServer in its own inject array.
 // The standard /api Fetch seam must not access ctx.webServer or rpc.handle().
-test('Host mounts on the authenticated /api Fetch seam without webServer', async () => {
+test('Host mounts on the authenticated /api Fetch seam without webServer', async t => {
+  const base = fileURLToPath(new URL('../.agent-work/tmp/host-log-fixture/', import.meta.url));
+  await mkdir(base, { recursive: true });
+  const profile = await mkdtemp(join(base, 'profile-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
   const services = [];
   const effects = [];
   const routes = [];
@@ -25,7 +32,13 @@ test('Host mounts on the authenticated /api Fetch seam without webServer', async
     llm: { listProviders: () => [], listModels: async () => [] },
   };
   assert.deepEqual(inject, ['connection', 'llm']);
-  apply(ctx);
+  const oldHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = profile;
+  try { apply(ctx); }
+  finally {
+    if (oldHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = oldHome;
+  }
   // The two model-notice feeds are mounted on the plugin context and disposed with it.
   assert.deepEqual(listeners.map(entry => entry.event), ['agent/created', 'session/event', 'agent/inbox/discarded']);
   // Real Cordis effects execute their factories as part of registration.
@@ -75,6 +88,11 @@ test('Host mounts on the authenticated /api Fetch seam without webServer', async
     body: JSON.stringify({ type: 'client-request', rpcId: 'id', method: 'nope', payload: { method: 'models' } }),
   }));
   assert.equal(wrongEndpoint.status, 400);
+  const log = await readFile(join(profile, 'dsh-git-commit-errors.jsonl'), 'utf8');
+  assert.deepEqual(log.trim().split('\n').map(line => JSON.parse(line).reason), [
+    'unknown_method', 'request_failed', 'invalid_json', 'json_required', 'invalid_envelope',
+  ]);
+  assert.doesNotMatch(log, /not JSON|test-rpc-id|this\/path/);
 
   await Promise.all(cleanups.map(async cleanup => { if (typeof cleanup === 'function') await cleanup(); }));
 });

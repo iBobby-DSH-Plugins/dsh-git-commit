@@ -18,15 +18,18 @@ export interface WorkspaceScan {
 }
 
 /** A directory walk anchored at the real cwd. Git confirms each .git candidate. */
-export async function scanWorkspace(directory: string, ignoredDirs: readonly string[]): Promise<WorkspaceScan> {
+export async function scanWorkspace(
+  directory: string, ignoredDirs: readonly string[], onError?: (firstError: unknown, count: number) => Promise<void>,
+): Promise<WorkspaceScan> {
   const ignored = new Set(ignoredDirs)
   const children: GitRepositoryEntry[] = []
   const boundaries: string[] = []
   const pending = [directory]
   let firstError: string | undefined
+  let firstCause: unknown
   let failures = 0
   const fail = (path: string, error: unknown) => {
-    failures++
+    if (failures++ === 0) firstCause = error
     firstError ??= (childPath(directory, path) ?? '.') + ': ' + (error instanceof Error ? error.message.split('\n')[0] : String(error))
   }
   while (pending.length) {
@@ -57,6 +60,7 @@ export async function scanWorkspace(directory: string, ignoredDirs: readonly str
       fail(path, error)
     }
   }
+  if (failures) await onError?.(firstCause, failures)
   children.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
   return {
     children,

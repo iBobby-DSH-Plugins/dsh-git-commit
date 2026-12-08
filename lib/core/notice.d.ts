@@ -1,4 +1,5 @@
 import type { HostContext } from '../host-contract.js';
+import type { DiagnosticLog } from './diagnostics.js';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
 interface NoticeEntry {
@@ -11,6 +12,7 @@ interface NoticeEntry {
 }
 export interface NoticeOptions {
     store?: PendingNoticeStore;
+    diagnostics?: DiagnosticLog;
     headMatches?: typeof headMatches;
     createMessage?: typeof createNoticeMessage;
     now?: () => number;
@@ -96,11 +98,12 @@ export declare class CommitNotifier {
     headMatches: typeof headMatches;
     createMessage: typeof createNoticeMessage;
     now: () => number;
+    private readonly diagnostics?;
     private readonly announcements;
     constructor(ctx: HostContext, options?: NoticeOptions);
     /** The live Agent for a Session, or undefined when nothing is attached. */
     agentFor(sessionId: string): Agent | undefined;
-    warn(action: string, error: unknown): void;
+    warn(action: string, error: unknown): Promise<void> | undefined;
     /**
      * Announce a successful commit to the Session that requested it.
      * @param {string | undefined} sessionId - Requesting Session; no Session means no inbox.

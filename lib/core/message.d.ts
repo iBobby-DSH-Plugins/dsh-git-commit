@@ -17,6 +17,7 @@ export interface GenerationOptions {
     decisionReasoningEffort?: ReasoningEffortId;
     generationReasoningEffort?: ReasoningEffortId;
     contextWindow?: number;
+    onResponseIssue?: (reason: string) => void;
 }
 /** DSH adapters expose reasoning efforts in ascending capability order. */
 export declare function reasoningSelection(info: LlmResolvedModelInfo | undefined, purpose?: string): any;
@@ -42,7 +43,9 @@ export declare function previewFileDiff(file: FileDiff, limit?: number): string;
 /** Untrusted model decisions never cause a file to be silently omitted.
  * Missing, duplicated, invalid, or unparseable decisions default to full Diff.
  */
-export declare function parseReadDecisions(text: unknown, largeFiles: FileDiff[]): Set<number>;
+export declare function parseReadDecisions(text: unknown, largeFiles: FileDiff[], onIssue?: (reason: string) => void): Set<number>;
+/** Use the free-text API: redact() may parse and reserialize JSON, changing a patch. */
+export declare function createRedactor(): Promise<(text: string) => string>;
 export declare function generateMessage(snapshot: GitSnapshot, settings: Pick<GitCommitSettings, 'inheritGlobal' | 'globalInstruction' | 'repositoryInstruction'>, callModel: ModelCaller, options?: GenerationOptions): Promise<string>;
 export type FileDiff = ReturnType<typeof splitFileDiffs>[number];
 //# sourceMappingURL=message.d.ts.map

@@ -39,7 +39,7 @@ async function requireIdle(root: string) {
       throw new Error(`Finish the ongoing Git operation first (${marker})`)
   }
 }
-export async function pushBranch(root: string): Promise<GitActionResult> {
+export async function pushBranch(root: string, onFailure?: (error: unknown) => void): Promise<GitActionResult> {
   let branch
   try {
     branch = await attachedBranch(root)
@@ -84,11 +84,13 @@ export async function pushBranch(root: string): Promise<GitActionResult> {
       message: output.trim(),
     }
   } catch (error) {
+    onFailure?.(error)
     return { success: false, status: 'failure', branch, error: detail(error) }
   }
 }
 export async function mergeAndDeleteBranch(
   root: string,
+  onFailure?: (error: unknown) => void,
 ): Promise<GitActionResult> {
   let source: string | null = null,
     target: string | null = null,
@@ -147,6 +149,7 @@ export async function mergeAndDeleteBranch(
       deleted,
     }
   } catch (error) {
+    onFailure?.(error)
     return {
       success: false,
       status: 'failure',

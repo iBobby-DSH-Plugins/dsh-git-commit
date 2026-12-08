@@ -15,7 +15,7 @@ export declare function parseNumstat(raw: string): {
     binary: number;
 };
 export declare function defaultBranch(root: string): Promise<string | null>;
-export declare function visibleStatus(cwd: string, exclude?: string[]): Promise<{
+export declare function visibleStatus(cwd: string, exclude?: string[], onReadFailure?: (error: unknown, count: number) => Promise<void>): Promise<{
     root: string;
     repo: string;
     branch: string;
@@ -54,7 +54,7 @@ export declare function plannedMode(root: string): Promise<"staged" | "all">;
 /** Apply the already selected tree, without doing any fallible result readback. */
 export declare function writePreparedCommit(snapshot: GitSnapshot, message: string, signal?: AbortSignal): Promise<void>;
 /** Read back a Git commit that has already succeeded; safe to repeat without mutating Git. */
-export declare function readCommitResult(snapshot: GitSnapshot, message: string): Promise<{
+export declare function readCommitResult(snapshot: GitSnapshot, message: string, onFallback?: (error: unknown) => Promise<void>): Promise<{
     success: boolean;
     status: "success";
     scope: "staged" | "all";

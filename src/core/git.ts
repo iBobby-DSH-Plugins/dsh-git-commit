@@ -93,7 +93,7 @@ export function parseNumstat(raw: string) {
   return { additions, deletions, binary }
 }
 
-async function untrackedStats(root: string, paths: string[]) {
+async function untrackedStats(root: string, paths: string[], onFailure?: (error: unknown, count: number) => Promise<void>) {
   const names = (
     await git(root, ['ls-files', '--others', '--exclude-standard', '-z', ...paths])
   )
@@ -101,6 +101,8 @@ async function untrackedStats(root: string, paths: string[]) {
     .filter(Boolean)
   let additions = 0,
     unknown = 0
+  let readFailures = 0
+  let firstError: unknown
   for (const name of names) {
     try {
       const data = await readFile(join(root, name))
@@ -112,10 +114,12 @@ async function untrackedStats(root: string, paths: string[]) {
         additions +=
           data.toString('utf8').split('\n').length -
           (data[data.length - 1] === 10 ? 1 : 0)
-    } catch {
+    } catch (error) {
+      if (readFailures++ === 0) firstError = error
       unknown++
     }
   }
+  if (readFailures) await onFailure?.(firstError, readFailures)
   return { additions, untracked: names.length, unknown }
 }
 
@@ -130,7 +134,9 @@ export async function defaultBranch(root: string) {
   }
 }
 
-export async function visibleStatus(cwd: string, exclude: string[] = []) {
+export async function visibleStatus(
+  cwd: string, exclude: string[] = [], onReadFailure?: (error: unknown, count: number) => Promise<void>,
+) {
   const root = await repoRoot(cwd)
   const paths = exclude.length ? ['--', '.', ...exclude] : []
   const head = await headSha(root)
@@ -150,7 +156,7 @@ export async function visibleStatus(cwd: string, exclude: string[] = []) {
     if (staged) trackedDiff = staged
   }
   const tracked = parseNumstat(trackedDiff)
-  const untracked = await untrackedStats(root, paths)
+  const untracked = await untrackedStats(root, paths, onReadFailure)
   const staged = (await git(root, ['diff', '--cached', '--name-only', '-z']))
     .split('\0')
     .filter(Boolean).length
@@ -273,11 +279,11 @@ export async function writePreparedCommit(snapshot: GitSnapshot, message: string
 }
 
 /** Read back a Git commit that has already succeeded; safe to repeat without mutating Git. */
-export async function readCommitResult(snapshot: GitSnapshot, message: string) {
+export async function readCommitResult(snapshot: GitSnapshot, message: string, onFallback?: (error: unknown) => Promise<void>) {
   const { root, mode } = snapshot
   const hash = (await git(root, ['rev-parse', 'HEAD'])).trim()
   const actualMessage = (
-    await git(root, ['log', '-1', '--format=%B', hash]).catch(() => message)
+    await git(root, ['log', '-1', '--format=%B', hash]).catch(async (error) => { await onFallback?.(error); return message })
   ).trim()
   const rawStats = await git(root, [
     'show',
@@ -286,7 +292,7 @@ export async function readCommitResult(snapshot: GitSnapshot, message: string) {
     '-z',
     '--format=',
     hash,
-  ]).catch(() => null)
+  ]).catch(async (error) => { await onFallback?.(error); return null })
   const stats =
     rawStats === null
       ? { additions: snapshot.additions, deletions: snapshot.deletions }

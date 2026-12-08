@@ -1,4 +1,5 @@
 import type { HostContext } from '../host-contract.js'
+import type { DiagnosticLog } from './diagnostics.js'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { UserMessage, MessageId } from '@deepseek-ai/dsh-llm'
 interface NoticeEntry {
@@ -11,6 +12,7 @@ interface NoticeEntry {
 }
 export interface NoticeOptions {
   store?: PendingNoticeStore
+  diagnostics?: DiagnosticLog
   headMatches?: typeof headMatches
   createMessage?: typeof createNoticeMessage
   now?: () => number
@@ -284,9 +286,11 @@ export class CommitNotifier {
   declare headMatches: typeof headMatches
   declare createMessage: typeof createNoticeMessage
   declare now: () => number
+  private readonly diagnostics?: DiagnosticLog
   private readonly announcements = new Map<string, Promise<void>>()
   constructor(ctx: HostContext, options: NoticeOptions = {}) {
     this.ctx = ctx
+    this.diagnostics = options.diagnostics
     this.store = options.store ?? new PendingNoticeStore()
     this.headMatches = options.headMatches ?? headMatches
     this.createMessage = options.createMessage ?? createNoticeMessage
@@ -303,10 +307,9 @@ export class CommitNotifier {
     }
   }
   warn(action: string, error: unknown) {
+    if (this.diagnostics) return this.diagnostics.record({ operation: 'notice', stage: action, reason: 'notice_failed', error })
     try {
-      this.ctx.logger?.warn?.(
-        `dsh-git-commit: could not ${action} the commit notice: ${error instanceof Error ? error.message : String(error)}`,
-      )
+      this.ctx.logger?.warn?.(`dsh-git-commit: could not ${action} the commit notice`)
     } catch {
       /* A logging failure must not surface as a commit failure. */
     }

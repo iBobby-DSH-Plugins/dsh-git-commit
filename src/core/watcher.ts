@@ -26,7 +26,7 @@ export class RepoWatcher {
     }
   >
   declare seed: number
-  constructor() {
+  constructor(private onError?: (root: string, stage: string, error: unknown) => Promise<void>) {
     this.repos = new Map()
     this.seed = 0
   }
@@ -53,15 +53,21 @@ export class RepoWatcher {
       options: WatchOptions,
       filter: (name: string | Buffer | null) => boolean,
     ) => {
+      if (this.repos.get(root) !== record) return
       try {
         const handle = watch(path, options, (_, file) => {
           if (filter(file)) bump()
         })
-        handle.on('error', () => bump())
+        handle.on('error', (error) => {
+          if (this.repos.get(root) !== record) return
+          void this.onError?.(root, 'runtime', error)
+          bump()
+        })
         handle.unref?.()
         record.handles.push(handle)
-      } catch {
-        /* A low-frequency client fallback still ensures eventual refresh. */
+      } catch (error) {
+        // The low-frequency Client fallback still ensures eventual refresh.
+        void this.onError?.(root, 'setup', error)
       }
     }
     listen(root, { recursive: true }, (path) => {
@@ -71,6 +77,7 @@ export class RepoWatcher {
     })
     // Git worktrees have a .git FILE, and common refs may live in another checkout.
     for (const path of ['HEAD', 'index', 'packed-refs', 'refs', 'MERGE_HEAD']) {
+      if (this.repos.get(root) !== record) break
       try {
         const actual = (
           await git(root, ['rev-parse', '--git-path', path])
@@ -81,8 +88,8 @@ export class RepoWatcher {
           if (path === 'refs') return String(name) === 'refs'
           return String(name) === path.split('/').at(-1)
         })
-      } catch {
-        /* Path may not exist on a freshly initialized repository. */
+      } catch (error) {
+        if (this.repos.get(root) === record) void this.onError?.(root, 'git_path', error)
       }
     }
     return record.token

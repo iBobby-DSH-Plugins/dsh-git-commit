@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs'
 // Only this package's generated runtime directory is owned by this build.
 rmSync('lib', { recursive: true, force: true })
 await build({
-  entry: ["src/index.ts", "src/core/watcher.ts", "src/core/errors.ts", "src/core/message.ts", "src/core/actions.ts", "src/core/notice.ts", "src/core/git.ts", "src/core/service.ts", "src/core/metrics.ts", "src/core/store.ts", "src/core/workspace.ts", "src/core/model-concurrency.ts", "src/protocol.ts"], outDir: 'lib', root: 'src', unbundle: true,
+  entry: ["src/index.ts", "src/core/watcher.ts", "src/core/errors.ts", "src/core/diagnostics.ts", "src/core/message.ts", "src/core/actions.ts", "src/core/notice.ts", "src/core/git.ts", "src/core/service.ts", "src/core/metrics.ts", "src/core/store.ts", "src/core/workspace.ts", "src/core/model-concurrency.ts", "src/protocol.ts"], outDir: 'lib', root: 'src', unbundle: true,
   platform: 'node', format: 'esm', outExtensions: () => ({ js: '.js' }), target: 'node22', sourcemap: true,
   clean: false, dts: false, deps: { neverBundle: [/.*/] },
 })

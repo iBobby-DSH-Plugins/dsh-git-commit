@@ -140,9 +140,11 @@ function clientHarness({ initial = 'one', failSave = false, initialHide = false,
   const registrations = [], definitions = new Map(), slotEntries = new Map(), tabTypes = new Map(), opened=[], styleTags=[];
   const listeners = new Map();
   let observed=[];
+  const storage = new Map();
   const container={clientWidth:800,clientHeight:600,getBoundingClientRect:()=>({left:0,top:0})};
   const window = {
     innerWidth:800, innerHeight:600,
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     __ModuleLoader__: { load: entry => registrations.push(entry) },
     addEventListener(type,cb){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(cb);},
     removeEventListener(type,cb){listeners.get(type)?.delete(cb);},
@@ -293,7 +295,7 @@ function clientHarness({ initial = 'one', failSave = false, initialHide = false,
     for(const listener of listeners.get('resize')??[]) listener();
   };
   const advanceTime = ms => {if (clockNow === null) throw new Error('fakeNow required'); clockNow += ms;};
-  return {sessions,selected,saved,repoConfig,calls,opened,definitions,slotEntries,tabTypes,styleTags,mount,render,unmount,settle,fireIntervals,fireExpiry,fireFirstExpiry,resize,container,advanceTime,locale};
+  return {sessions,selected,saved,repoConfig,calls,opened,definitions,slotEntries,tabTypes,styleTags,mount,render,unmount,settle,fireIntervals,fireExpiry,fireFirstExpiry,resize,container,advanceTime,locale,storage};
 }
 
 const matchButton = (name) => node=>node.type==='button' && node.props['aria-label']===name;
@@ -1252,6 +1254,11 @@ test('a transient status failure keeps the last snapshot and recovers without a 
     assert.match(failed, /main.*[+]268.*−141/);
     assert.match(failed, /temporary status failure/);
     const reads = t.calls.filter(call => call.method === 'status').length;
+    const log = JSON.parse(t.storage.get('dsh-git-commit:transport-errors'));
+    assert.equal(log.length, 1);
+    assert.equal(log[0].operation, 'status');
+    assert.equal(log[0].reason, 'transport_failed');
+    assert.doesNotMatch(JSON.stringify(log), /temporary status failure|example\/repo-one/);
     phase = 'recovered';
     await tick(900);
     assert.equal(t.calls.filter(call => call.method === 'status').length, reads, 'do not retry every poll');

@@ -680,12 +680,29 @@ function apply(ctx: ClientContext) {
     payload: object = {},
     signal?: AbortSignal,
   ): Promise<Awaited<ReturnType<GitCommitApi[K]>>> => {
-    const result = await ctx.connection.rpc.call(
-      CHANNEL,
-      ENDPOINT,
-      { method, payload },
-      signal,
-    )
+    let result
+    try {
+      result = await ctx.connection.rpc.call(CHANNEL, ENDPOINT, { method, payload }, signal)
+    } catch (error) {
+      if (!signal?.aborted) {
+        // If Connection rejects before returning a Host envelope, the Host may
+        // be unreachable. Keep only safe metadata in this browser's storage.
+        const message = error instanceof Error ? error.message : ''
+        const status = /^transport failure for .*: HTTP ([45]\d\d)$/.exec(message)?.[1]
+        const reason = status ? 'http_error' : /invalid server-response|rpcId mismatch/i.test(message)
+          ? 'invalid_rpc_response' : 'transport_failed'
+        try {
+          const key = 'dsh-git-commit:transport-errors'
+          const stored = window.localStorage.getItem(key)
+          let previous: unknown
+          try { previous = stored === null ? [] : JSON.parse(stored) } catch { previous = [] }
+          const history = Array.isArray(previous) ? previous.slice(-99) : []
+          history.push({ time: new Date().toISOString(), operation: method, reason, ...(status ? { status: Number(status) } : {}) })
+          window.localStorage.setItem(key, JSON.stringify(history))
+        } catch { /* Browser storage can be unavailable; preserve the original failure. */ }
+      }
+      throw error
+    }
     if (!result.ok) throw new Error(failureText(result, t))
     return result.value as Awaited<ReturnType<GitCommitApi[K]>>
   }

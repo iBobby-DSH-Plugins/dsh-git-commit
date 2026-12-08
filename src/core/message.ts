@@ -20,6 +20,7 @@ export interface GenerationOptions {
   decisionReasoningEffort?: ReasoningEffortId
   generationReasoningEffort?: ReasoningEffortId
   contextWindow?: number
+  onResponseIssue?: (reason: string) => void
 }
 /** One-shot, snapshot-grounded Git commit message generation.
  *
@@ -75,6 +76,10 @@ export function activeInstructions(
   return parts.join('\n\n')
 }
 
+class CommitMessageError extends Error {
+  constructor(readonly reason: string, message: string) { super(message) }
+}
+
 export function cleanMessage(raw: unknown) {
   let message = String(raw ?? '').trim()
   const fenced = /^```(?:[\w-]+)?\s*\n([\s\S]*?)\n```$/.exec(message)
@@ -88,10 +93,11 @@ export function cleanMessage(raw: unknown) {
     !message.includes('\n')
   )
     message = message.slice(1, -1)
-  if (!message || message.length > 10000 || !message.split('\n')[0].trim())
-    throw new Error('The model produced an invalid commit message')
+  const invalid = !message.trim() ? 'empty_text' : message.length > 10000 ? 'text_too_long'
+    : !message.split('\n')[0].trim() ? 'empty_subject' : null
+  if (invalid) throw new CommitMessageError(invalid, 'The model produced an invalid commit message')
   if (message.includes('\0'))
-    throw new Error('Commit message contains a NUL byte')
+    throw new CommitMessageError('nul_byte', 'Commit message contains a NUL byte')
   return message
 }
 
@@ -210,7 +216,7 @@ export function previewFileDiff(
 /** Untrusted model decisions never cause a file to be silently omitted.
  * Missing, duplicated, invalid, or unparseable decisions default to full Diff.
  */
-export function parseReadDecisions(text: unknown, largeFiles: FileDiff[]) {
+export function parseReadDecisions(text: unknown, largeFiles: FileDiff[], onIssue?: (reason: string) => void) {
   let parsed
   try {
     const raw = String(text)
@@ -219,18 +225,27 @@ export function parseReadDecisions(text: unknown, largeFiles: FileDiff[]) {
       .replace(/\n```\s*$/, '')
     parsed = JSON.parse(raw)
   } catch {
+    onIssue?.('invalid_classification_json')
     return new Set(largeFiles.map((file) => file.id))
   }
-  if (!Array.isArray(parsed?.decisions))
+  if (!Array.isArray(parsed?.decisions)) {
+    onIssue?.('invalid_classification_shape')
     return new Set(largeFiles.map((file) => file.id))
+  }
+  const ids = new Set(largeFiles.map((file) => file.id))
+  let invalidEntry = false
   const seen = new Map()
   const duplicates = new Set()
   for (const entry of parsed.decisions) {
+    if (!Number.isSafeInteger(entry?.id) || !ids.has(entry.id) || typeof entry.readFullDiff !== 'boolean')
+      invalidEntry = true
     if (!Number.isSafeInteger(entry?.id)) continue
     if (seen.has(entry.id)) duplicates.add(entry.id)
     else if (typeof entry.readFullDiff === 'boolean')
       seen.set(entry.id, entry.readFullDiff)
   }
+  if (invalidEntry || duplicates.size || largeFiles.some(({ id }) => !seen.has(id)))
+    onIssue?.('invalid_classification_decisions')
   return new Set(
     largeFiles
       .filter((file) => duplicates.has(file.id) || seen.get(file.id) !== false)
@@ -239,7 +254,7 @@ export function parseReadDecisions(text: unknown, largeFiles: FileDiff[]) {
 }
 
 /** Use the free-text API: redact() may parse and reserialize JSON, changing a patch. */
-async function defaultRedactor() {
+export async function createRedactor() {
   const { credentialRules, stringAnonymize } = await import('@visulima/redact')
   // The built-in credentialRules include several key-name-only rules intended
   // for structured objects. A raw Git patch is free text, so also match common
@@ -248,10 +263,15 @@ async function defaultRedactor() {
     ...credentialRules,
     {
       key: 'credential_assignment',
-      pattern: String.raw`\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|private[_-]?key|secret)\b["']?\s*[:=]\s*(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s,;#\r\n]{8,})`,
+      pattern: String.raw`\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|private[_-]?key|secret)\b["']?[ \t]*[:=][ \t]*(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s,;#&\r\n]+)`,
     },
   ]
-  return (text: string) => stringAnonymize(text, rules)
+  return (text: string) => stringAnonymize(
+    text.replace(/\b(?:Bearer|Basic)[ \t]+[a-z\d._~+/=-]+/gi, '[REDACTED AUTHORIZATION]')
+      .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+      .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[REDACTED PRIVATE KEY]'),
+    rules,
+  )
 }
 
 function promptCharacterLimit(contextWindow?: number) {
@@ -284,7 +304,7 @@ export async function generateMessage(
 ) {
   const files = splitFileDiffs(snapshot)
   if (!files.length) throw new Error('Nothing to commit')
-  const redact = options.redact ?? (await defaultRedactor())
+  const redact = options.redact ?? (await createRedactor())
   const fileInventory = inventory(files)
   const changedLineLimit =
     options.largeFileChangedLines ?? LARGE_FILE_CHANGED_LINES
@@ -363,7 +383,7 @@ export async function generateMessage(
       reasoningEffort: options.decisionReasoningEffort,
       purpose: 'classify',
     })
-    fullLarge = parseReadDecisions(answer, large)
+    fullLarge = parseReadDecisions(answer, large, options.onResponseIssue)
   }
 
   const promptLimit = promptCharacterLimit(options.contextWindow)
@@ -446,15 +466,19 @@ export async function generateMessage(
     .join('\n')
   const prompt = redact(`${prefix}\n\nPATCHES:\n${patches}`)
   assertPromptBound(prompt, options.contextWindow)
-  return cleanMessage(
-    await callModel({
-      system: redact(system),
-      prompt,
-      maxTokens: 650,
-      reasoningEffort: options.generationReasoningEffort,
-      purpose: 'generate',
-    }),
-  )
+  const answer = await callModel({
+    system: redact(system),
+    prompt,
+    maxTokens: 650,
+    reasoningEffort: options.generationReasoningEffort,
+    purpose: 'generate',
+  })
+  try {
+    return cleanMessage(answer)
+  } catch (error) {
+    if (error instanceof CommitMessageError) options.onResponseIssue?.(error.reason)
+    throw error
+  }
 }
 
 export type FileDiff = ReturnType<typeof splitFileDiffs>[number]

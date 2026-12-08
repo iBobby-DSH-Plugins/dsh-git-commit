@@ -27,11 +27,13 @@ interface ServiceOptions {
     }>;
     generator?: typeof generateMessage;
     notifier?: CommitNotifier | null;
+    diagnostics?: DiagnosticLog;
 }
 import { InstructionStore } from './store.js';
 import { RepoWatcher } from './watcher.js';
 import { generateMessage } from './message.js';
 import { CommitNotifier } from './notice.js';
+import { type DiagnosticEvent, type DiagnosticLog, type ModelResponse } from './diagnostics.js';
 export declare class GitCommitService {
     ctx: HostContext;
     store: InstructionStore;
@@ -39,6 +41,7 @@ export declare class GitCommitService {
     callModel: ServiceOptions['callModel'];
     generator: typeof generateMessage;
     notifier: CommitNotifier | null;
+    readonly diagnostics?: DiagnosticLog;
     inflight: Map<string, Promise<GitCommitResult | GitActionResult>>;
     operationKinds: Map<string, string>;
     commitStates: Map<string, {
@@ -59,6 +62,8 @@ export declare class GitCommitService {
     private sessionCwd;
     resolveCwd(request?: Request): string;
     private settingsScope;
+    report(event: DiagnosticEvent, request?: Request): Promise<void>;
+    private observe;
     private workspaceScan;
     workspaceRepositories(request: Request): Promise<GitWorkspace>;
     private operationScope;
@@ -162,9 +167,9 @@ export declare class GitCommitService {
         decisionReasoningEffort: any;
         contextWindow: number | undefined;
     }>;
-    ask({ system, prompt, maxTokens, reasoningEffort, purpose, sessionId, }: ModelPrompt, selection: Selection, signal?: AbortSignal, callRecords?: CallRecord[]): Promise<string>;
+    ask({ system, prompt, maxTokens, reasoningEffort, purpose, sessionId, }: ModelPrompt, selection: Selection, signal?: AbortSignal, callRecords?: CallRecord[], onResponse?: (response: ModelResponse) => void): Promise<string>;
     commit(request?: Request): Promise<GitCommitResult | GitActionResult>;
-    followUp(kind: string, request: Request, operation: (root: string) => Promise<GitActionResult>): Promise<GitCommitResult | GitActionResult>;
+    followUp(kind: string, request: Request, operation: (root: string, onFailure: (error: unknown) => void) => Promise<GitActionResult>): Promise<GitCommitResult | GitActionResult>;
     push(request?: Request): Promise<GitCommitResult | GitActionResult>;
     mergeAndDelete(request?: Request): Promise<GitCommitResult | GitActionResult>;
     private generateCommitMessage;
