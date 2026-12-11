@@ -1,6 +1,6 @@
 # npm release procedure
 
-Package: **`@ibobbyts/dsh-git-commit`**, GitHub repository: **`iBobbyTS/dsh-git-commit`**.
+Package: **`@ibobbyts/dsh-git-commit`**, GitHub repository: **`iBobby-DSH-Plugins/dsh-git-commit`**.
 
 The release pipeline follows the existing `@ibobbyts/svelte-ui-utils` pattern: versioned Git tags cause **GitHub Actions Trusted Publishing (OIDC)**; no long-lived `NPM_TOKEN` secret is required.
 
@@ -9,7 +9,7 @@ The release pipeline follows the existing `@ibobbyts/svelte-ui-utils` pattern: v
 Trusted Publishing is configured on an **existing** npm package. Version **0.2.0** had a broken Client module registration ID. Use **0.2.1 or newer** for publication; never publish or install the broken 0.2.0 artifact. Do not push an OIDC release tag until Trusted Publishing is configured and a first npm version exists.
 
 1. Verify you control the npm **`@ibobbyts`** scope and that `@ibobbyts/dsh-git-commit` is available. From your own terminal, check the namespace on npmjs.com.
-2. Clone `https://github.com/iBobbyTS/dsh-git-commit`, pull the release commit and inspect the source, README, `package.json`, and pack output.
+2. Clone `https://github.com/iBobby-DSH-Plugins/dsh-git-commit`, pull the release commit and inspect the source, README, `package.json`, and pack output.
 3. Use Node **24** and npm CLI **11.5.1+**; then run:
 
    ```sh

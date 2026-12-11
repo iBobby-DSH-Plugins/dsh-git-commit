@@ -9,7 +9,7 @@ test('npm package name, host bundle patch and published entries match scoped ide
   assert.equal(pkg.name,'@ibobbyts/dsh-git-commit');
   assert.equal(pkg.version,'0.2.1');
   assert.equal(pkg.publishConfig.access,'public');
-  assert.equal(pkg.repository.url,'git+https://github.com/iBobbyTS/dsh-git-commit.git');
+  assert.equal(pkg.repository.url,'git+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git');
   assert.equal(pkg.dsh.bundle.patch,'./cordis.patch.yml');
   assert.match(source('cordis.patch.yml'),/name:\s*['"]?@ibobbyts\/dsh-git-commit/);
   assert.match(source('cordis.patch.yml'),/id:\s*dsh-git-commit/);

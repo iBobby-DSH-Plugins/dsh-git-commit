@@ -18,7 +18,7 @@ dsh plugin --profile desktop add @ibobbyts/dsh-git-commit
 Or use **Plugins → Add plugin → Git repository** with:
 
 ```text
-https://github.com/iBobbyTS/dsh-git-commit.git
+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git
 ```
 
 Requires Node **22.22.1+**. Restart the corresponding DSH Host after installation; Desktop requires a full quit and reopen. Remove an old unscoped `dsh-git-commit` installation first to avoid duplicate registration. See [installation and troubleshooting](docs/INSTALLATION.md).
@@ -37,6 +37,6 @@ A successful commit can notify the requesting Session's model through its inbox,
 - [Architecture and Git side effects](docs/ARCHITECTURE.md)
 - [Host service API](docs/API.md)
 - [Development](docs/DEVELOPMENT.md) · [Release procedure](docs/RELEASING.md)
-- [Development rules](https://github.com/iBobbyTS/dsh-git-commit/blob/main/AGENTS.md) · [Third-party licenses](THIRD_PARTY.md)
+- [Development rules](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/AGENTS.md) · [Third-party licenses](THIRD_PARTY.md)
 
 [MIT](LICENSE).

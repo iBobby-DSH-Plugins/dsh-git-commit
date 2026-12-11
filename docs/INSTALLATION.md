@@ -13,7 +13,7 @@ dsh plugin --profile web add @ibobbyts/dsh-git-commit
 
 The package declares its `dsh.bundle.patch` to activate the Host and Client. Select **Enable** if it is not already enabled, and restart Desktop after changing the plugin set. Node **22.22.1+** is required by the plugin.
 
-For source-based installs, Plugins → Add plugin → third-party plugin also accepts `https://github.com/iBobbyTS/dsh-git-commit.git`. Both source and published npm versions provide the same `gitCommit` Cordis service.
+For source-based installs, Plugins → Add plugin → third-party plugin also accepts `https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git`. Both source and published npm versions provide the same `gitCommit` Cordis service.
 
 ## Upgrading from Git installs / v0.1.x
 
