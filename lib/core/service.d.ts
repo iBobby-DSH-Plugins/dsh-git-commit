@@ -7,7 +7,6 @@ type Selection = {
     provider: string;
     model: string;
     reasoningEffort?: ReasoningEffortId;
-    decisionReasoningEffort?: ReasoningEffortId;
     contextWindow?: number;
 };
 type Request = GitCommitRequest & {
@@ -164,7 +163,6 @@ export declare class GitCommitService {
         provider: string;
         model: string;
         reasoningEffort: any;
-        decisionReasoningEffort: any;
         contextWindow: number | undefined;
     }>;
     ask({ system, prompt, maxTokens, reasoningEffort, purpose, sessionId, }: ModelPrompt, selection: Selection, signal?: AbortSignal, callRecords?: CallRecord[], onResponse?: (response: ModelResponse) => void): Promise<string>;

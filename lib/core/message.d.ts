@@ -14,13 +14,12 @@ export interface GenerationOptions {
     redact?: (text: string) => string;
     largeFileChangedLines?: number;
     history?: string[];
-    decisionReasoningEffort?: ReasoningEffortId;
-    generationReasoningEffort?: ReasoningEffortId;
+    reasoningEffort?: ReasoningEffortId;
     contextWindow?: number;
     onResponseIssue?: (reason: string) => void;
 }
-/** DSH adapters expose reasoning efforts in ascending capability order. */
-export declare function reasoningSelection(info: LlmResolvedModelInfo | undefined, purpose?: string): any;
+/** Use the provider's original id, falling back to its first valid level. */
+export declare function reasoningSelection(info: LlmResolvedModelInfo | undefined): any;
 export declare function activeInstructions(settings: Pick<GitCommitSettings, 'inheritGlobal' | 'globalInstruction' | 'repositoryInstruction'>): string;
 export declare function cleanMessage(raw: unknown): string;
 /** Split a normal --no-ext-diff Git patch at real file headers, not at hunk content.

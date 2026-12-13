@@ -282,18 +282,20 @@ test('generation requests carry the requesting Session id as routing metadata',a
   }finally{service.close();}
 }));
 
-test('settings inheritance, model selection, and deterministic reasoning',async()=>{
-  assert.equal(reasoningSelection({reasoning:{efforts:[{id:'off'},{id:'low'},{id:'high'}]}}),'off');
-  assert.equal(reasoningSelection({reasoning:{efforts:[{id:'low'},{id:'high'}]}}),'low');
-  assert.equal(reasoningSelection({} ),undefined);
-  // Classifier uses lowest non-Off level, unless Off is the only level.
-  const offLowHigh={reasoning:{efforts:[{id:'off'},{id:'low'},{id:'medium'},{id:'high'}]}};
-  assert.equal(reasoningSelection(offLowHigh,'decide'),'low');
-  assert.equal(reasoningSelection(offLowHigh,'generate'),'off');
-  assert.equal(reasoningSelection({reasoning:{efforts:[{id:'off'}]}},'decide'),'off');
-  assert.equal(reasoningSelection({reasoning:{efforts:[{id:'medium'},{id:'high'}]}},'decide'),'medium');
-  assert.equal(reasoningSelection({reasoning:{efforts:[{id:'medium'},{id:'high'}]}},'generate'),'medium');
-  assert.equal(reasoningSelection({},'decide'),undefined);
+test('reasoning priority is low, medium, then off regardless of provider ordering',()=>{
+  const select = (...ids) => reasoningSelection({reasoning:{efforts:ids.map(id=>({id}))}});
+  assert.equal(select('off','minimal','medium','low','high'),'low');
+  assert.equal(select('off','high','medium'),'medium');
+  assert.equal(select('high','off'),'off');
+  assert.equal(select('none','medium'),'medium');
+  assert.equal(select('high','disabled'),'disabled');
+  assert.equal(select('None'),'None');
+  assert.equal(select('','high','xhigh'),'high');
+  assert.equal(select(),undefined);
+  assert.equal(reasoningSelection({}),undefined);
+});
+
+test('settings inheritance and message cleanup',()=>{
   const settings={globalInstruction:'G',repositoryInstruction:'R',inheritGlobal:true};
   assert.match(activeInstructions(settings),/GLOBAL/);
   assert.doesNotMatch(activeInstructions({...settings,inheritGlobal:false}),/GLOBAL/);
@@ -553,7 +555,7 @@ test('large snapshot + migration sends 1 classifier and 1 generator; rejected fu
     phases.push(call);
     if(call.purpose==='classify') return JSON.stringify({decisions:[{id:2,readFullDiff:false}]});
     return 'feat(db): add user avatar column';
-  },{redact:text=>text,contextWindow:1_000_000,decisionReasoningEffort:'low',generationReasoningEffort:'off'});
+  },{redact:text=>text,contextWindow:1_000_000,reasoningEffort:'low'});
   // The large snapshot position depends on Git file sorting. Classifier output
   // above may default to full if its id is not 2; the test also checks it.
   const big=splitFileDiffs(snapshot).find(file=>file.changedLines>2000);
@@ -562,7 +564,7 @@ test('large snapshot + migration sends 1 classifier and 1 generator; rejected fu
   assert.equal(phases[0].purpose,'classify');
   assert.equal(phases[0].reasoningEffort,'low');
   assert.equal(phases[1].purpose,'generate');
-  assert.equal(phases[1].reasoningEffort,'off');
+  assert.equal(phases[1].reasoningEffort,'low');
   assert.equal(result,'feat(db): add user avatar column');
   assert.match(phases[0].prompt,/0000_snapshot\.json/);
   assert.match(phases[0].prompt,/0001_schema\.sql/);
@@ -762,7 +764,7 @@ test('classifier sampling stays bounded across several character-large files', a
   assert.match(calls[0].prompt, /classifier sample truncated/);
 }));
 
-test('production service propagates distinct classification/generation efforts and commits at most twice',async()=>largeSnapshotFixture(async(root,_snapshot)=>{
+test('production service uses the preferred effort for classification and generation and commits at most twice',async()=>largeSnapshotFixture(async(root,_snapshot)=>{
   const calls=[];
   const llm={listProviders:()=>[{id:'mock',name:'Mock'}],listModels:async()=>[{id:'model',name:'Model'}],
     resolveModelInfo:async()=>({reasoning:{efforts:[{id:'off'},{id:'low'},{id:'high'}]},context:{contextWindow:1_000_000}})};
@@ -783,7 +785,7 @@ test('production service propagates distinct classification/generation efforts a
     assert.equal(result.success,true,result.error);
     assert.equal(result.llm.calls,2);
     assert.equal(calls.length,2);
-    assert.deepEqual(calls.map(call=>call.selection.reasoningEffort),['low','off']);
+    assert.deepEqual(calls.map(call=>call.selection.reasoningEffort),['low','low']);
     assert.equal(result.llm.inputTokens,100);
     assert.equal(result.llm.outputTokens,40);
     assert.equal(result.message,'feat(db): add avatar URL');

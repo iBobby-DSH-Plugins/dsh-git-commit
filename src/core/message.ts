@@ -17,8 +17,7 @@ export interface GenerationOptions {
   redact?: (text: string) => string
   largeFileChangedLines?: number
   history?: string[]
-  decisionReasoningEffort?: ReasoningEffortId
-  generationReasoningEffort?: ReasoningEffortId
+  reasoningEffort?: ReasoningEffortId
   contextWindow?: number
   onResponseIssue?: (reason: string) => void
 }
@@ -42,22 +41,20 @@ const FULL_LINE_CHARS = 2000
 const MAX_PATCH_CHARS = 400_000
 const CLASSIFIER_SAMPLE_CHARS = 48_000
 const MAX_PROMPT_CHARS = 1_500_000
-const OFF_EFFORT = /^(off|none|disabled)$/i
+const EFFORT_PRIORITY = [/^low$/i, /^medium$/i, /^(off|none|disabled)$/i]
 
-/** DSH adapters expose reasoning efforts in ascending capability order. */
-export function reasoningSelection(
-  info: LlmResolvedModelInfo | undefined,
-  purpose = 'generate',
-) {
+/** Use the provider's original id, falling back to its first valid level. */
+export function reasoningSelection(info: LlmResolvedModelInfo | undefined) {
   const efforts = info?.reasoning?.efforts
-  if (!Array.isArray(efforts) || efforts.length === 0) return undefined
+  if (!Array.isArray(efforts)) return undefined
   const allowed = efforts.filter(
-    (level) => typeof level?.id === 'string' && level.id.length > 0,
+    (level) => typeof level?.id === 'string' && level.id.trim().length > 0,
   )
-  const off = allowed.find((level) => OFF_EFFORT.test(level.id))
-  if (purpose === 'decide')
-    return allowed.find((level) => !OFF_EFFORT.test(level.id))?.id ?? off?.id
-  return off?.id ?? allowed[0]?.id
+  for (const pattern of EFFORT_PRIORITY) {
+    const match = allowed.find((level) => pattern.test(level.id))
+    if (match) return match.id
+  }
+  return allowed[0]?.id
 }
 
 export function activeInstructions(
@@ -380,7 +377,7 @@ export async function generateMessage(
       system: decisionSystem,
       prompt: decisionPrompt,
       maxTokens: Math.min(8192, Math.max(1536, large.length * 128)),
-      reasoningEffort: options.decisionReasoningEffort,
+      reasoningEffort: options.reasoningEffort,
       purpose: 'classify',
     })
     fullLarge = parseReadDecisions(answer, large, options.onResponseIssue)
@@ -470,7 +467,7 @@ export async function generateMessage(
     system: redact(system),
     prompt,
     maxTokens: 650,
-    reasoningEffort: options.generationReasoningEffort,
+    reasoningEffort: options.reasoningEffort,
     purpose: 'generate',
   })
   try {

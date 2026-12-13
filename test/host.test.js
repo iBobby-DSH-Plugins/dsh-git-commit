@@ -128,15 +128,14 @@ test('large Diff routes through exactly one classification call and one final ge
     {
       redact: text => text.replaceAll('secret-for-redaction', '[REDACTED]'),
       contextWindow: 1000000,
-      decisionReasoningEffort: 'low',
-      generationReasoningEffort: 'off',
+      reasoningEffort: 'low',
     });
   assert.equal(output, 'feat(db): add schema columns');
   assert.equal(calls.length, 2, 'one classifier plus one generator, no old Map-Reduce');
   assert.equal(calls[0].purpose, 'classify');
   assert.equal(calls[0].reasoningEffort, 'low');
   assert.equal(calls[1].purpose, 'generate');
-  assert.equal(calls[1].reasoningEffort, 'off');
+  assert.equal(calls[1].reasoningEffort, 'low');
   assert.match(calls[1].system, /GLOBAL COMMIT INSTRUCTION/);
   assert.match(calls[1].system, /Scope: database/);
   assert.match(calls[1].prompt, /TRUNCATED GIT PATCH PREVIEW/);

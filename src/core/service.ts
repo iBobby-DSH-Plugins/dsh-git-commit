@@ -16,7 +16,6 @@ type Selection = {
   provider: string
   model: string
   reasoningEffort?: ReasoningEffortId
-  decisionReasoningEffort?: ReasoningEffortId
   contextWindow?: number
 }
 type Request = GitCommitRequest & { patch?: Parameters<GitCommitApi['saveSettings']>[0]['patch']; discover?: boolean }
@@ -322,8 +321,7 @@ export class GitCommitService {
     return {
       provider,
       model,
-      reasoningEffort: reasoningSelection(info, 'generate'),
-      decisionReasoningEffort: reasoningSelection(info, 'decide'),
+      reasoningEffort: reasoningSelection(info),
       contextWindow: info?.context?.contextWindow,
     }
   }
@@ -599,8 +597,7 @@ export class GitCommitService {
             },
             {
               history: recent.split('\n').filter(Boolean),
-              decisionReasoningEffort: selection.decisionReasoningEffort,
-              generationReasoningEffort: selection.reasoningEffort,
+              reasoningEffort: selection.reasoningEffort,
               contextWindow: selection.contextWindow,
               onResponseIssue: (reason) => { if (pending) pending.reason = reason },
             },
