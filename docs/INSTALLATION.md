@@ -1,17 +1,17 @@
 # Install, upgrade and troubleshoot
 
-## npm installation (recommended)
+## Install this fork
 
 For Desktop, launch the app once to create its profile, then fully quit it. Use Desktop's installed `dsh` command (Desktop menu **Manage dsh Command…**). For a separate web profile, use its compatible DSH CLI:
 
 ```sh
 # Quit Desktop completely before CLI changes.
-dsh plugin --profile desktop add @ibobbyts/dsh-git-commit
+dsh plugin --profile desktop add "git+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git"
 # Web profile instead:
-dsh plugin --profile web add @ibobbyts/dsh-git-commit
+dsh plugin --profile web add "git+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git"
 ```
 
-The package declares its `dsh.bundle.patch` to activate the Host and Client. Select **Enable** if it is not already enabled, and restart Desktop after changing the plugin set. Node **22.22.1+** is required by the plugin.
+The package declares its `dsh.bundle.patch` to activate the Host and Client. Select **Enable** if it is not already enabled, and restart Desktop after changing the plugin set. Node **^24.22.3 || >=26.13.1** is required by the plugin.
 
 For source-based installs, Plugins → Add plugin → third-party plugin also accepts `https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git`. Both source and published npm versions provide the same `gitCommit` Cordis service.
 
@@ -21,12 +21,10 @@ The old package was named `dsh-git-commit` without a scope. The published packag
 
 ```sh
 dsh plugin --profile desktop remove dsh-git-commit
-dsh plugin --profile desktop add @ibobbyts/dsh-git-commit
+dsh plugin --profile desktop add "git+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git"
 ```
 
-If you previously installed from the GitHub URL through the UI, remove that entry in the Plugins UI before installing the npm package. Fully quit (Command-Q) and reopen Desktop after the operation. `--profile web` is a different profile; don't use it for Desktop.
-
-For later npm upgrades, use DSH package management, then confirm that v0.2.1 or newer is installed. v0.2.0 has a Client registration regression and cannot render its UI under the scoped npm name. Repeatedly adding an unchanged Git URL can fail with `ambiguous-install` in DSH; remove it before reinstalling if needed.
+For later updates, check the installed source and revision in the Plugins UI. Keep one copy of the scoped bundle. If DSH reports `ambiguous-install`, remove the old entry before adding the new build.
 
 ## Missing floating panel
 

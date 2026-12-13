@@ -4,14 +4,14 @@ A draggable **Git status + AI commit** panel for [DeepSeek Harness](https://gith
 
 ## Compatibility
 
-Verified: DSH 0.2.2-rc.2 (source review, target SDK checks and Web acceptance with all 14 local plugins). Commit, Push to a local bare remote, and Merge-and-delete completed in a temporary repository. Desktop interaction, online Git accounts and online model/provider accounts have not been tested.
+Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. The Desktop panel was visible after startup. No live Git operations or online model requests were performed.
 
 ## Install
 
 For Desktop CLI installation, launch the app once to create its profile, fully quit it, and use the app-provided DSH CLI (Desktop menu **Manage dsh Command…**). Install into the profile you use:
 
 ```sh
-dsh plugin --profile desktop add @ibobbyts/dsh-git-commit
+dsh plugin --profile desktop add "git+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git"
 # For CLI web, use --profile web instead.
 ```
 
@@ -21,7 +21,7 @@ Or use **Plugins → Add plugin → Git repository** with:
 https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git
 ```
 
-Requires Node **22.22.1+**. Restart the corresponding DSH Host after installation; Desktop requires a full quit and reopen. Remove an old unscoped `dsh-git-commit` installation first to avoid duplicate registration. See [installation and troubleshooting](docs/INSTALLATION.md).
+Requires Node **^24.22.3 || >=26.13.1**. Restart the corresponding DSH Host after installation; Desktop requires a full quit and reopen. Remove an old unscoped `dsh-git-commit` installation first to avoid duplicate registration. See [installation and troubleshooting](docs/INSTALLATION.md).
 
 ## Use
 
