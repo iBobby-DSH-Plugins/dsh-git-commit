@@ -1,7 +1,6 @@
 import type { HostContext } from '../host-contract.js'
 import type { DiagnosticLog } from './diagnostics.js'
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { UserMessage, MessageId } from '@deepseek-ai/dsh-llm'
+import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 interface NoticeEntry {
   messageId: string
   hash: string
@@ -17,19 +16,6 @@ export interface NoticeOptions {
   createMessage?: typeof createNoticeMessage
   now?: () => number
 }
-/**
- * Model-visible "already committed" notice.
- *
- * The notice is delivered through the owning Agent's inbox (`agent.inject`), not
- * appended to the Session directly: a running Agent claims it at its next step
- * boundary, an idle one keeps it pending until the user's next message, and the
- * inbox claim order puts it before that message. Injection never wakes the Agent.
- *
- * Pending notices are recorded outside the Session because a graceful Agent
- * dispose durably clears its inbox. `agent/created` replays an undelivered
- * notice after a restart, re-validating it against Git first so a stale notice
- * cannot be re-injected once HEAD moved on.
- */
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -83,7 +69,7 @@ export function noticeContent({
   }
 }
 
-/** One durable pending notice; `messageId` identifies the message currently in the inbox. */
+/** One durable pending notice; `messageId` matches the next delivery attempt. */
 const readEntry = (value: unknown): NoticeEntry | null => {
   if (!plain(value)) return null
   const { messageId, hash, text, summary, cwd, at } = value
@@ -162,6 +148,15 @@ export class PendingNoticeStore {
       return this.flush()
     })
   }
+  /** Attach a delivery ID only if the checked commit is still pending. */
+  reserve(sessionId: string, expected: NoticeEntry, messageId: string, signal: AbortSignal) {
+    return this.enqueue(async () => {
+      if (signal.aborted || this.peek(sessionId) !== expected) return false
+      this.entries.set(sessionId, { ...expected, messageId })
+      await this.flush()
+      return true
+    })
+  }
   /** Forget the Session's pending notice. */
   clear(sessionId: string) {
     return this.enqueue(() =>
@@ -225,7 +220,7 @@ export class PendingNoticeStore {
 async function headMatches(cwd: string | null, hash: string) {
   if (typeof cwd !== 'string' || !cwd) return false
   try {
-    // Bounded so a slow working tree cannot stall Session creation.
+    // Bounded so a slow working tree cannot stall step admission indefinitely.
     const full = (
       await git(cwd, ['rev-parse', '--verify', 'HEAD'], { timeout: 5000 })
     ).trim()
@@ -249,37 +244,7 @@ async function createNoticeMessage({
   })
 }
 
-const injectQuietly = (agent: Agent, message: UserMessage) => {
-  try {
-    agent.inject(message)
-  } catch {
-    /* Agent disposed between lookup and delivery. */
-  }
-}
-const removeQuietly = (agent: Agent | undefined, messageId: string) => {
-  try {
-    agent?.inbox?.remove(messageId as MessageId)
-  } catch {
-    /* Already claimed. */
-  }
-}
-const queued = (agent: Agent | undefined, messageId: string) => {
-  try {
-    return (
-      agent?.inbox?.nextStep?.some((message) => message.id === messageId) ===
-      true
-    )
-  } catch {
-    return false
-  }
-}
-
-/**
- * Delivers commit notices into Agent inboxes and keeps them recoverable.
- *
- * Never throws into the commit path or the Agent-creation path: a notice is
- * advisory, so every failure degrades to "no notice" instead of a failed commit.
- */
+/** Keep advisory context out of the task queues inspected by Desktop on quit. */
 export class CommitNotifier {
   declare ctx: HostContext
   declare store: PendingNoticeStore
@@ -287,7 +252,6 @@ export class CommitNotifier {
   declare createMessage: typeof createNoticeMessage
   declare now: () => number
   private readonly diagnostics?: DiagnosticLog
-  private readonly announcements = new Map<string, Promise<void>>()
   constructor(ctx: HostContext, options: NoticeOptions = {}) {
     this.ctx = ctx
     this.diagnostics = options.diagnostics
@@ -295,16 +259,6 @@ export class CommitNotifier {
     this.headMatches = options.headMatches ?? headMatches
     this.createMessage = options.createMessage ?? createNoticeMessage
     this.now = options.now ?? (() => Date.now())
-  }
-  /** The live Agent for a Session, or undefined when nothing is attached. */
-  agentFor(sessionId: string) {
-    try {
-      return this.ctx
-        .get('agents')
-        ?.get(sessionId as import('@deepseek-ai/dsh-session').SessionId)
-    } catch {
-      return undefined
-    }
   }
   warn(action: string, error: unknown) {
     if (this.diagnostics) return this.diagnostics.record({ operation: 'notice', stage: action, reason: 'notice_failed', error })
@@ -324,75 +278,55 @@ export class CommitNotifier {
     commit: { hash: string; message: string; cwd?: string },
   ) {
     if (typeof sessionId !== 'string' || !sessionId || typeof commit.hash !== 'string' || !commit.hash) return
-    // Batch commits can complete together. Only one update may observe and
-    // replace the Session's pending notice at a time.
-    const previous = this.announcements.get(sessionId) ?? Promise.resolve()
-    const next = previous.then(() => this.announceOnce(sessionId, commit))
-    this.announcements.set(sessionId, next)
-    try { await next }
-    finally {
-      if (this.announcements.get(sessionId) === next) this.announcements.delete(sessionId)
-    }
-  }
-  private async announceOnce(sessionId: string, { hash, message, cwd }: { hash: string; message: string; cwd?: string }) {
     try {
-      // A cold store must be read before `peek`, or an entry from an earlier run
-      // would be replaced without removing the message still queued for it.
-      await this.store.ready()
-      const agent = this.agentFor(sessionId)
-      const previous = this.store.peek(sessionId)
-      // One pending notice per Session: a newer commit replaces the older row.
-      if (previous !== undefined) removeQuietly(agent, previous.messageId)
-      const content = noticeContent({ hash, message })
-      const userMessage = await this.createMessage(content)
-      // Record before delivery so a claim can never land on an untracked message.
-      await this.store
-        .put(sessionId, {
-          messageId: userMessage.id,
-          hash,
-          text: content.text,
-          summary: content.summary,
-          cwd: typeof cwd === 'string' && cwd ? cwd : null,
-          at: this.now(),
-        })
-        .catch((error) => this.warn('record', error))
-      if (agent !== undefined) injectQuietly(agent, userMessage)
+      // The store serializes concurrent batch completions. Only the latest survives.
+      await this.store.put(sessionId, {
+        messageId: randomUUID(),
+        hash: commit.hash,
+        ...noticeContent(commit),
+        cwd: commit.cwd || null,
+        at: this.now(),
+      })
     } catch (error) {
       this.warn('deliver', error)
     }
   }
-  /**
-   * Re-deliver a notice that was still pending when its Agent was disposed.
-   * @param {{session: {id: string}}} agent - The freshly created Agent.
-   */
-  async replay(agent: Agent) {
-    const sessionId = agent?.session?.id
-    if (typeof sessionId !== 'string' || !sessionId) return
+  /** A crash can leave an earlier version's notice in the restored inbox. */
+  async detachQueuedNotice(agent: Agent) {
+    try {
+      await this.store.ready()
+      const entry = this.store.peek(agent.session.id)
+      if (!entry) return
+      const queued = agent.inbox.nextStep.find(message =>
+        message.id === entry.messageId && message.source.kind === NOTICE_KIND)
+      if (queued) agent.inbox.remove(queued.id)
+    } catch (error) {
+      this.warn('detach', error)
+    }
+  }
+
+  /** Only enrich work already admitted by DSH. Never create a step or wake an Agent. */
+  async prepare(agent: Agent, decision: PreStepDecision, signal: AbortSignal): Promise<PreStepDecision> {
+    if (decision.kind !== 'enter' || !decision.messages.length || signal.aborted) return decision
+    const sessionId = agent.session.id
     try {
       await this.store.ready()
       const entry = this.store.peek(sessionId)
-      if (entry === undefined) return
-      // After a crash the original message survives in the rebuilt inbox; a second
-      // copy would duplicate the notice, so only a message that is really gone is re-sent.
-      if (queued(agent, entry.messageId)) return
-      if (!(await this.headMatches(entry.cwd, entry.hash))) {
-        await this.store
-          .clear(sessionId)
-          .catch((error) => this.warn('drop', error))
-        return
+      if (!entry || decision.messages.some(message => message.id === entry.messageId)) return decision
+      if (this.now() - entry.at >= NOTICE_MAX_AGE_MS || !(await this.headMatches(entry.cwd, entry.hash))) {
+        await this.store.clearIf(sessionId, entry.messageId)
+        return decision
       }
-      const userMessage = await this.createMessage({
-        text: entry.text,
-        summary: entry.summary,
-      })
-      await this.store
-        .put(sessionId, { ...entry, messageId: userMessage.id, at: this.now() })
-        .catch((error) => this.warn('record', error))
-      injectQuietly(agent, userMessage)
+      const message = await this.createMessage(entry)
+      // A concurrent commit may have superseded this one during the HEAD check.
+      const reserved = await this.store.reserve(sessionId, entry, message.id, signal)
+      if (reserved && !signal.aborted) return { ...decision, messages: [message, ...decision.messages] }
     } catch (error) {
-      this.warn('replay', error)
+      this.warn('prepare', error)
     }
+    return decision
   }
+
   /**
    * Retire the notice once the model has actually been given it.
    *
@@ -411,16 +345,6 @@ export class CommitNotifier {
       session?.id,
       (event.data as { id?: string } | undefined)?.id,
     )
-  }
-  /**
-   * Retire the notice when the harness discards the queued message, so a
-   * cancelled input is never resurrected by a later replay.
-   * @param {{session: {id: string}}} agent - Agent that discarded the message.
-   * @param {{id: string}} message - The discarded message.
-   * @returns {Promise<boolean>} Whether a pending record was cleared.
-   */
-  discarded(agent: Agent | undefined, message: { id: string } | undefined) {
-    return this.retire(agent?.session?.id, message?.id)
   }
   /** Forget the record only while it still refers to `messageId`. */
   retire(sessionId: unknown, messageId: unknown) {

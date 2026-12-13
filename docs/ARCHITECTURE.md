@@ -24,13 +24,12 @@ The plugin does not fetch, amend, force-push, reset refs, or stage ignored files
 
 ## Model-visible commit notice
 
-A successful commit that carries a Session id also injects one `user/message` into that Session's Agent inbox, so a model that asked for the commit does not commit the same changes again.
+A successful commit with a Session ID saves a notice for that Session in `$DSH_HOME/dsh-git-commit-notices.json`. The latest commit replaces any pending notice. Entries expire after seven days and the file holds up to 100 Sessions.
 
-- Delivery uses `agent.inject()`. It writes an `agent/inbox/spliced` event for the `next-step` queue and never wakes the driver: a running Agent claims it at its next step boundary, and an idle Agent leaves it pending.
-- `claim()` returns the `next-step` batch before the queued turn, so the notice precedes the user's next message in the same step. It never becomes user speech and adds no Chat transcript row: Chat hides ordinary context, so the durable `user/message` and the Trajectory view are where it stays inspectable.
-- The message source is `{ kind: 'git-commit', form: 'notice', summary }`; `summary` is bounded to one line for the collapsed row.
-- Pending notices are recorded per Session in `$DSH_HOME/dsh-git-commit-notices.json` because a graceful Agent dispose durably clears its inbox. The `user/message` append retires the record once the model has the message — a claimed batch can still be rejected or cancelled before it enters a request — and `agent/inbox/discarded` retires it when the harness drops the queued input. `agent/created` replays an undelivered notice after a restart, skipping a message that survived in the rebuilt inbox and dropping the notice when `HEAD` no longer starts with the recorded hash. Entries expire after seven days and the file is capped at 100 Sessions.
-- A second commit replaces the Session's pending notice and removes the superseded row from the inbox first. Concurrent commit announcements, including batch completions, serialize that replacement within a Session.
+- Desktop counts both Agent inbox queues as active work. Saving or restoring a notice leaves both queues idle. On Agent creation the plugin removes a previously queued Git notice only when its source and stored message ID match.
+- At `agent/pre-step`, the plugin awaits the other listeners. For an accepted, nonempty batch it checks that HEAD still matches, then prepends the notice before the existing messages. Rejected, empty and cancelled steps cannot start work for a notice.
+- The message source is `{ kind: 'git-commit', form: 'notice', summary }`. The model receives the context and the Session log and Trajectory retain it without a user Chat row.
+- The matching `user/message` append retires the record. Cancellation before append leaves it available for another attempt. A late append or HEAD check cannot clear a newer commit.
 - All of this is advisory: notice failures are logged and never turn a completed commit into a failed result.
 
 ## LLM context routing (at most two calls per attempt)

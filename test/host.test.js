@@ -39,8 +39,8 @@ test('Host mounts on the authenticated /api Fetch seam without webServer', async
     if (oldHome === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = oldHome;
   }
-  // The two model-notice feeds are mounted on the plugin context and disposed with it.
-  assert.deepEqual(listeners.map(entry => entry.event), ['agent/created', 'session/event', 'agent/inbox/discarded']);
+  // The model-notice hooks are mounted on the plugin context and disposed with it.
+  assert.deepEqual(listeners.map(entry => entry.event), ['agent/created', 'agent/pre-step', 'session/event']);
   // Real Cordis effects execute their factories as part of registration.
   const cleanups = effects.map(factory => factory());
   assert.equal(services[0].name, 'gitCommit');

@@ -1,7 +1,6 @@
 import type { HostContext } from '../host-contract.js';
 import type { DiagnosticLog } from './diagnostics.js';
-import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { UserMessage } from '@deepseek-ai/dsh-llm';
+import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent';
 interface NoticeEntry {
     messageId: string;
     hash: string;
@@ -61,6 +60,8 @@ export declare class PendingNoticeStore {
     peek(sessionId: string): NoticeEntry | undefined;
     /** Record (or replace) the Session's pending notice, then persist it. */
     put(sessionId: string, entry: NoticeEntry): Promise<Promise<void>>;
+    /** Attach a delivery ID only if the checked commit is still pending. */
+    reserve(sessionId: string, expected: NoticeEntry, messageId: string, signal: AbortSignal): Promise<Promise<boolean>>;
     /** Forget the Session's pending notice. */
     clear(sessionId: string): Promise<false | Promise<void>>;
     /** Forget the notice only while it still refers to `messageId`. */
@@ -85,13 +86,8 @@ declare function createNoticeMessage({ text, summary, }: {
         form: "notice";
         summary: string;
     };
-} & Pick<UserMessage, "id" | "role">>;
-/**
- * Delivers commit notices into Agent inboxes and keeps them recoverable.
- *
- * Never throws into the commit path or the Agent-creation path: a notice is
- * advisory, so every failure degrades to "no notice" instead of a failed commit.
- */
+} & Pick<import("@deepseek-ai/dsh-session").UserMessage, "id" | "role">>;
+/** Keep advisory context out of the task queues inspected by Desktop on quit. */
 export declare class CommitNotifier {
     ctx: HostContext;
     store: PendingNoticeStore;
@@ -99,10 +95,7 @@ export declare class CommitNotifier {
     createMessage: typeof createNoticeMessage;
     now: () => number;
     private readonly diagnostics?;
-    private readonly announcements;
     constructor(ctx: HostContext, options?: NoticeOptions);
-    /** The live Agent for a Session, or undefined when nothing is attached. */
-    agentFor(sessionId: string): Agent | undefined;
     warn(action: string, error: unknown): Promise<void> | undefined;
     /**
      * Announce a successful commit to the Session that requested it.
@@ -114,12 +107,10 @@ export declare class CommitNotifier {
         message: string;
         cwd?: string;
     }): Promise<void>;
-    private announceOnce;
-    /**
-     * Re-deliver a notice that was still pending when its Agent was disposed.
-     * @param {{session: {id: string}}} agent - The freshly created Agent.
-     */
-    replay(agent: Agent): Promise<void>;
+    /** A crash can leave an earlier version's notice in the restored inbox. */
+    detachQueuedNotice(agent: Agent): Promise<void>;
+    /** Only enrich work already admitted by DSH. Never create a step or wake an Agent. */
+    prepare(agent: Agent, decision: PreStepDecision, signal: AbortSignal): Promise<PreStepDecision>;
     /**
      * Retire the notice once the model has actually been given it.
      *
@@ -134,16 +125,6 @@ export declare class CommitNotifier {
     } | undefined, event: {
         type: string;
         data?: unknown;
-    } | undefined): Promise<boolean> | Promise<false | Promise<boolean>>;
-    /**
-     * Retire the notice when the harness discards the queued message, so a
-     * cancelled input is never resurrected by a later replay.
-     * @param {{session: {id: string}}} agent - Agent that discarded the message.
-     * @param {{id: string}} message - The discarded message.
-     * @returns {Promise<boolean>} Whether a pending record was cleared.
-     */
-    discarded(agent: Agent | undefined, message: {
-        id: string;
     } | undefined): Promise<boolean> | Promise<false | Promise<boolean>>;
     /** Forget the record only while it still refers to `messageId`. */
     retire(sessionId: unknown, messageId: unknown): Promise<boolean> | Promise<false | Promise<boolean>>;

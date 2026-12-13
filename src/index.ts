@@ -126,7 +126,7 @@ export function createHandler(
 }
 
 export function apply(ctx: HostContext, config?: { notifyModel?: boolean }) {
-  // Notices reach the model through its Session inbox; a profile can opt out in
+  // Notices reach the model at step admission; a profile can opt out in
   // cordis.patch.yml with `config: { notifyModel: false }`.
   const store = new InstructionStore()
   const diagnostics = new DiagnosticLog(join(dirname(store.path), 'dsh-git-commit-errors.jsonl'), (error) => {
@@ -146,17 +146,13 @@ export function apply(ctx: HostContext, config?: { notifyModel?: boolean }) {
     'dsh-git-commit: service cleanup',
   )
   if (notifier) {
-    // A notice still pending when its Agent was disposed is re-delivered once the
-    // Session reopens. Delivery is observed on the `user/message` append, not on
-    // the inbox claim, because a claimed batch can still be rejected or cancelled.
     ctx.on('agent/created', async ({ agent }) => {
-      await notifier.replay(agent)
+      await notifier.detachQueuedNotice(agent)
     })
+    ctx.on('agent/pre-step', async ({ agent, signal }, next) =>
+      notifier.prepare(agent, await next(), signal))
     ctx.on('session/event', (session, event) => {
       void notifier.delivered(session, event)
-    })
-    ctx.on('agent/inbox/discarded', ({ agent, message }) => {
-      void notifier.discarded(agent, message)
     })
   }
   // Connection handles authentication, Origin trust, and DSH Web/Desktop transport.

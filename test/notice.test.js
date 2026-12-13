@@ -30,7 +30,11 @@ function fakeAgent(sessionId, cwd) {
     session: { id: sessionId, header: { cwd } },
     injected: [],
     removed: [],
-    inbox: { nextStep: [], remove(id) { agent.removed.push(id); return true; } },
+    inbox: { nextStep: [], nextTurn: [], remove(id) {
+      agent.removed.push(id);
+      this.nextStep = this.nextStep.filter(message => message.id !== id);
+      return true;
+    } },
     inject(message) { agent.injected.push(message); },
   };
   return agent;
@@ -117,121 +121,90 @@ test('expired entries are pruned and clearIf only retires the matching message',
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('announce injects a notice message and records it as pending', async () => {
+const admitted = () => ({ kind: 'enter', startsRequestSeries: true, messages: [{ id: 'user-input' }] });
+const prepare = (notifier, agent, decision = admitted(), signal = new AbortController().signal) =>
+  notifier.prepare(agent, decision, signal);
+
+test('an idle commit survives restart without queuing work and is retired only on append', async t => {
   const dir = await tempDir();
-  try {
-    const store = new PendingNoticeStore(join(dir, 'notices.json'));
-    const agent = fakeAgent('session-1', '/repo');
-    const notifier = new CommitNotifier(fakeCtx(new Map([['session-1', agent]])), { store });
-
-    await notifier.announce('session-1', { hash: 'abc1234', message: 'feat: x', cwd: '/repo' });
-
-    assert.equal(agent.injected.length, 1);
-    const [message] = agent.injected;
-    assert.equal(message.role, 'user');
-    assert.deepEqual(message.source, { kind: 'git-commit', form: 'notice', summary: 'Committed abc1234 · feat: x' });
-    assert.match(message.content[0].text, /abc1234/);
-    assert.equal(store.peek('session-1').messageId, message.id);
-    assert.equal(store.peek('session-1').cwd, '/repo');
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'notices.json');
+  const agent = fakeAgent('session-1', '/repo');
+  const ctx = fakeCtx(new Map([['session-1', agent]]));
+  const original = new CommitNotifier(ctx, { store: new PendingNoticeStore(path) });
+  await original.announce('session-1', { hash: 'abc1234', message: 'feat: x', cwd: '/repo' });
+  const store = new PendingNoticeStore(path);
+  const notifier = new CommitNotifier(ctx, { store, headMatches: async () => true });
+  await notifier.detachQueuedNotice(agent);
+  assert.deepEqual(agent.injected, []);
+  assert.deepEqual(agent.inbox.nextStep, []);
+  assert.deepEqual(agent.inbox.nextTurn, []);
+  for (const decision of [{ kind: 'reject' }, { kind: 'enter', messages: [] }])
+    assert.equal(await prepare(notifier, agent, decision), decision);
+  const other = admitted();
+  assert.equal(await prepare(notifier, fakeAgent('other', '/repo'), other), other);
+  const decision = admitted();
+  assert.equal(await prepare(notifier, agent, decision, AbortSignal.abort()), decision);
+  const first = await prepare(notifier, agent, decision);
+  const retry = await prepare(notifier, agent, decision);
+  const [message, input] = retry.messages;
+  assert.equal(input, decision.messages[0]);
+  assert.equal(decision.messages.length, 1);
+  assert.equal(retry.startsRequestSeries, true);
+  assert.equal(message.role, 'user');
+  assert.deepEqual(message.source, { kind: 'git-commit', form: 'notice', summary: 'Committed abc1234 · feat: x' });
+  assert.match(message.content[0].text, /abc1234/);
+  assert.equal(await notifier.delivered(agent.session, { type: 'user/message', data: first.messages[0] }), false);
+  assert.equal(await notifier.delivered(agent.session, { type: 'tool/result', data: message }), false);
+  assert.equal(await notifier.delivered(agent.session, { type: 'user/message', data: message }), true);
+  assert.equal(await prepare(notifier, agent, decision), decision);
+  assert.deepEqual(agent.injected, []);
 });
 
-test('simultaneous commit results keep one pending notice per session', async () => {
+test('restoring an inbox removes only the matching Git notice and preserves pending delivery', async t => {
   const dir = await tempDir();
-  try {
-    const store = new PendingNoticeStore(join(dir, 'notices.json'));
-    const agent = fakeAgent('session-1', '/repo');
-    const notifier = new CommitNotifier(fakeCtx(new Map([['session-1', agent]])), { store });
-    await Promise.all([
-      notifier.announce('session-1', { hash: 'abc1234', message: 'test: first', cwd: '/repo' }),
-      notifier.announce('session-1', { hash: 'def5678', message: 'test: second', cwd: '/repo/child' }),
-    ]);
-    assert.equal(agent.injected.length, 2);
-    assert.deepEqual(agent.removed, [agent.injected[0].id]);
-    assert.equal(store.peek('session-1').messageId, agent.injected[1].id);
-    assert.equal(store.peek('session-1').cwd, '/repo/child');
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new PendingNoticeStore(join(dir, 'notices.json'));
+  const agent = fakeAgent('session-1', '/repo');
+  const notifier = new CommitNotifier(fakeCtx(), { store });
+  await store.put('session-1', entry());
+  const user = { id: 'user', source: { kind: 'user' } };
+  agent.inbox.nextStep.push(user, { id: 'message-1', source: { kind: 'git-commit' } });
+  await notifier.detachQueuedNotice(agent);
+  assert.deepEqual(agent.inbox.nextStep, [user]);
+  assert.equal(store.peek('session-1').messageId, 'message-1');
+  await store.put('session-1', entry({ messageId: 'user' }));
+  await notifier.detachQueuedNotice(agent);
+  assert.deepEqual(agent.removed, ['message-1']);
 });
 
-test('announce without a live Agent stays pending and is replayed once the Session reopens', async () => {
-  await repoFixture(async root => {
-    const dir = await tempDir();
-    try {
-      const store = new PendingNoticeStore(join(dir, 'notices.json'));
-      const hash = (await git(root, ['rev-parse', 'HEAD'])).trim().slice(0, 7);
-      const detached = fakeCtx();
-      const notifier = new CommitNotifier(detached, { store });
-      await notifier.announce('session-1', { hash, message: 'feat: x', cwd: root });
-      assert.equal(store.peek('session-1').text.includes(hash), true);
-      const announcedId = store.peek('session-1').messageId;
-
-      const agent = fakeAgent('session-1', root);
-      const attached = new CommitNotifier(fakeCtx(new Map([['session-1', agent]])), { store });
-      await attached.replay(agent);
-
-      assert.equal(agent.injected.length, 1);
-      assert.notEqual(agent.injected[0].id, announcedId, 'the replay uses a fresh message identity');
-      assert.equal(store.peek('session-1').messageId, agent.injected[0].id);
-      assert.match(agent.injected[0].content[0].text, new RegExp(hash));
-    } finally { await rm(dir, { recursive: true, force: true }); }
-  });
-});
-
-test('replay leaves a notice alone while the crash-surviving message is still queued', async () => {
-  await repoFixture(async root => {
-    const dir = await tempDir();
-    try {
-      const store = new PendingNoticeStore(join(dir, 'notices.json'));
-      const hash = (await git(root, ['rev-parse', 'HEAD'])).trim().slice(0, 7);
-      await store.put('session-1', entry({ cwd: root, hash, messageId: 'queued-1' }));
-      const agent = fakeAgent('session-1', root);
-      agent.inbox.nextStep = [{ id: 'queued-1' }];
-      await new CommitNotifier(fakeCtx(new Map([['session-1', agent]])), { store }).replay(agent);
-
-      assert.equal(agent.injected.length, 0, 'the pending inbox already holds this notice');
-      assert.equal(store.peek('session-1').messageId, 'queued-1');
-    } finally { await rm(dir, { recursive: true, force: true }); }
-  });
-});
-
-test('replay drops a notice whose commit is no longer HEAD', async () => {
-  await repoFixture(async root => {
-    const dir = await tempDir();
-    try {
-      const store = new PendingNoticeStore(join(dir, 'notices.json'));
-      await store.put('session-1', entry({ cwd: root, hash: 'deadbee' }));
-      const agent = fakeAgent('session-1', root);
-      await new CommitNotifier(fakeCtx(new Map([['session-1', agent]])), { store }).replay(agent);
-
-      assert.equal(agent.injected.length, 0);
-      assert.equal(store.peek('session-1'), undefined);
-    } finally { await rm(dir, { recursive: true, force: true }); }
-  });
-});
-
-test('delivery and discard retire the record, and a newer commit replaces the queued row', async () => {
+test('concurrent announcements and a stale HEAD check cannot overwrite a newer notice', async t => {
   const dir = await tempDir();
-  try {
-    const store = new PendingNoticeStore(join(dir, 'notices.json'));
-    const agent = fakeAgent('session-1', '/repo');
-    const notifier = new CommitNotifier(fakeCtx(new Map([['session-1', agent]])), { store });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new PendingNoticeStore(join(dir, 'notices.json'));
+  const agent = fakeAgent('session-1', '/repo');
+  const notifier = new CommitNotifier(fakeCtx(), { store, headMatches: async () => {
+    await notifier.announce('session-1', { hash: 'fed4321', message: 'fix: latest', cwd: '/repo' });
+    return true;
+  } });
+  await Promise.all(['abc1234','def5678'].map(hash => notifier.announce('session-1', { hash, message: 'feat: x', cwd: '/repo' })));
+  assert.equal(store.peek('session-1').hash, 'def5678');
+  const decision = admitted();
+  assert.equal(await prepare(notifier, agent, decision), decision);
+  assert.equal(store.peek('session-1').hash, 'fed4321');
+});
 
-    await notifier.announce('session-1', { hash: 'abc1234', message: 'feat: x', cwd: '/repo' });
-    const first = agent.injected[0];
-    assert.equal(await notifier.delivered(agent.session, { type: 'tool/result', data: { id: first.id } }), false,
-      'only the appended user message proves delivery');
-    assert.equal(await notifier.delivered(agent.session, { type: 'user/message', data: { id: 'someone-else' } }), false);
-    assert.equal(store.peek('session-1').messageId, first.id);
-
-    await notifier.announce('session-1', { hash: 'def5678', message: 'fix: y', cwd: '/repo' });
-    assert.deepEqual(agent.removed, [first.id], 'the superseded row leaves the inbox before the replacement');
-    assert.equal(store.peek('session-1').hash, 'def5678');
-
-    assert.equal(await notifier.delivered(agent.session, { type: 'user/message', data: { id: first.id } }), false,
-      'an already superseded message no longer retires the record');
-    assert.equal(await notifier.discarded(agent, { id: agent.injected[1].id }), true);
+test('a moved HEAD drops the pending notice before delivery', async t => {
+  const dir = await tempDir();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new PendingNoticeStore(join(dir, 'notices.json'));
+  await repoFixture(async root => {
+    const notifier = new CommitNotifier(fakeCtx(), { store });
+    await store.put('session-1', entry({ cwd: root, hash: 'deadbee' }));
+    const decision = admitted();
+    assert.equal(await prepare(notifier, fakeAgent('session-1', root), decision), decision);
     assert.equal(store.peek('session-1'), undefined);
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 });
 
 test('a successful commit announces itself to the requesting Session', async () => {
@@ -247,15 +220,17 @@ test('a successful commit announces itself to the requesting Session', async () 
         get: name => name === 'agents' ? { get: id => agents.get(id) } : undefined,
         llm: { listProviders: () => [], listModels: async () => [] },
       };
-      const service = new GitCommitService(ctx, { notifier: new CommitNotifier(ctx, { store }) });
+      const notifier = new CommitNotifier(ctx, { store });
+      const service = new GitCommitService(ctx, { notifier });
       const result = await service.commit({ cwd: root, sessionId: 'session-1', message: 'feat: add two' });
       service.close();
 
       assert.equal(result.success, true, result.error);
-      assert.equal(agent.injected.length, 1);
-      assert.match(agent.injected[0].content[0].text, new RegExp(result.hash));
+      assert.equal(agent.injected.length, 0);
+      const [message] = (await prepare(notifier, agent)).messages;
+      assert.match(message.content[0].text, new RegExp(result.hash));
       assert.equal(store.peek('session-1').hash, result.hash);
-      assert.equal(store.peek('session-1').messageId, agent.injected[0].id);
+      assert.equal(store.peek('session-1').messageId, message.id);
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });

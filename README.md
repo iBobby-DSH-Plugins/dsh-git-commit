@@ -29,7 +29,7 @@ Open a conversation in a Git worktree or a directory containing repositories. **
 
 If changes are already staged, Commit uses only that index. Otherwise it stages all non-ignored worktree changes **before** generating the message; a generation failure leaves them staged for inspection or retry. Git hooks run normally. Commit never pushes automatically. Push and Merge-and-delete are separate user actions; merging switches to the existing local default branch and safely deletes the local source branch. Conflicts are preserved for inspection.
 
-A successful commit can notify the requesting Session's model through its inbox, without waking an idle Agent or adding a user Chat message.
+A successful commit can notify the requesting Session's model at the next accepted step with messages, without waking an idle Agent or adding a user Chat message.
 
 ## Documentation
 

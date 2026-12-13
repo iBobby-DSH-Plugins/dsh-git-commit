@@ -58,7 +58,7 @@ In a non-Git directory with at least one included subrepository, the panel shows
 
 ## Model notices
 
-After a successful commit the model is told, through the Session's Agent inbox, that those changes are committed (see [Architecture](ARCHITECTURE.md#model-visible-commit-notice)). The notice is model-facing only: it adds no Chat transcript row and never appears as your own message; it stays inspectable in the Session log and the Trajectory view. Turn it off for a profile in `cordis.patch.yml`:
+After a successful commit the model is told, at the next accepted step with messages in that Session, that those changes are committed (see [Architecture](ARCHITECTURE.md#model-visible-commit-notice)). The notice is model-facing only: it adds no Chat transcript row and never appears as your own message; it stays inspectable in the Session log and the Trajectory view. Turn it off for a profile in `cordis.patch.yml`:
 
 ```yaml
 - id: dsh-git-commit
