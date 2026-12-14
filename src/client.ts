@@ -258,7 +258,7 @@ const CSS = `
       .dgc-card:not(.dgc-card-collapsed){cursor:grab;touch-action:none}
       .dgc-card:not(.dgc-card-collapsed):active{cursor:grabbing}
       .dgc-card [data-dgc-panel-text]{cursor:text;user-select:text}
-      .dgc-numbers{font:600 13px ui-monospace,Menlo,monospace;display:flex;gap:15px;white-space:nowrap;width:max-content;max-width:100%;min-width:0;overflow:hidden}.dgc-add{color:var(--dsw-alias-state-success-primary)}.dgc-del{color:var(--dsw-alias-state-error-primary)}
+      .dgc-numbers{font:600 13px ui-monospace,Menlo,monospace;display:flex;align-items:baseline;gap:15px;white-space:nowrap;width:max-content;max-width:100%;min-width:0;overflow:hidden}.dgc-add{color:var(--dsw-alias-state-success-primary)}.dgc-del{color:var(--dsw-alias-state-error-primary)}
       .dgc-button{font:inherit;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:6px 9px;cursor:pointer;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
       .dgc-button:hover:not(:disabled){border-color:var(--dsw-alias-border-l2)}
       .dgc-button:disabled{opacity:.55;cursor:default}
@@ -1145,7 +1145,8 @@ function apply(ctx: ClientContext) {
           'div',
           { className: 'dgc-numbers' },
           panelText(`+${data.additions}`, 'dgc-add'),
-          panelText(`−${data.deletions}`, 'dgc-del'),
+          // ASCII '-' shares the '+' font; U+2212 falls back to another face on Windows and shifts the baseline.
+          panelText(`-${data.deletions}`, 'dgc-del'),
         ) : null,
         h(
           'div',
@@ -1245,12 +1246,12 @@ function apply(ctx: ClientContext) {
                 'div',
                 {
                   className: 'dgc-result-head',
-                  title: `${t('committed', { hash: feedback.hash })} · +${feedback.additions} −${feedback.deletions}`,
+                  title: `${t('committed', { hash: feedback.hash })} · +${feedback.additions} -${feedback.deletions}`,
                 },
                 panelText(`${t('committed', { hash: feedback.hash })} · `),
                 panelText(`+${feedback.additions}`, 'dgc-add'),
                 ' ',
-                panelText(`−${feedback.deletions}`, 'dgc-del'),
+                panelText(`-${feedback.deletions}`, 'dgc-del'),
               ),
               h(
                 'div',

@@ -723,7 +723,7 @@ test('successful commit shows only monospaced summary, ordinary-font subject, op
   const subject=readVirtualDom(shown,n=>n.props?.className==='dgc-result-subject');
   const metrics=readVirtualDom(shown,n=>n.props?.className==='dgc-result-metrics');
   assert.equal(head.length,1);
-  assert.equal(textOf(head[0]).replace(/\s+/g,' ').trim(),'Committed e9f98bd · +268 −141');
+  assert.equal(textOf(head[0]).replace(/\s+/g,' ').trim(),'Committed e9f98bd · +268 -141');
    assert.equal(readVirtualDom(head[0],n=>n.props?.className==='dgc-add').length,1);
    assert.equal(readVirtualDom(head[0],n=>n.props?.className==='dgc-del').length,1);
   assert.equal(textOf(subject[0]),'feat(ui): show a commit summary');
@@ -894,7 +894,7 @@ test('expanded panel drags from dividers and gaps without capturing text or cont
   const divider=readVirtualDom(card,n=>n.type==='hr')[0];
   const settings=readVirtualDom(card,matchButton('Commit settings'))[0];
   const marked=readVirtualDom(card,n=>n.props?.['data-dgc-panel-text']!==undefined);
-  assert.deepEqual(marked.map(textOf),['main','+268','−141','child','main','+268','−141']);
+  assert.deepEqual(marked.map(textOf),['main','+268','-141','child','main','+268','-141']);
   assert.equal(readVirtualDom(card,n=>n.props?.className==='dgc-grip').length,0);
   let captured=0,prevented=0;
   const currentTarget={closest:()=>dom.props.ref.current,setPointerCapture(){captured++;},releasePointerCapture(){}};
@@ -1134,7 +1134,7 @@ test('non-Git workspaces show selected repositories and batch commit only those 
   assert.equal(readVirtualDom(initial, node => node.props?.className === 'dgc-branch').length, entries.length, 'no main repository branch');
   assert.doesNotMatch(textOf(initial), /Not a git repository/);
   for (const row of panelRows(initial)) {
-    assert.match(textOf(row), /feature.*\+268.*−141/);
+    assert.match(textOf(row), /feature.*\+268.*-141/);
     assert.equal(button(row, 'Stage and commit all changes').props.disabled, false);
   }
   button(initial, 'Collapse Git commit').props.onClick({ currentTarget: { closest: () => null } });
@@ -1233,7 +1233,7 @@ test('the first scoped status is fetched after an older unscoped reply is discar
     await t.settle();
     const text = textOf(t.render(panel));
     assert.match(text, /feature\/status/);
-    assert.match(text, /[+]7.*−3/);
+    assert.match(text, /[+]7.*-3/);
     assert.doesNotMatch(text, /unscoped|99/);
     assert.deepEqual(t.calls.filter(call => call.method === 'status').map(call => call.payload.workspaceCwd), [undefined, cwd]);
   } finally { initial.resolve(); t.unmount(panel); }
@@ -1251,7 +1251,7 @@ test('a transient status failure keeps the last snapshot and recovers without a 
     const tick = async ms => { t.advanceTime(ms); t.fireIntervals(900); await t.settle(); return textOf(t.render(panel)); };
     phase = 'failed';
     const failed = await tick(31000);
-    assert.match(failed, /main.*[+]268.*−141/);
+    assert.match(failed, /main.*[+]268.*-141/);
     assert.match(failed, /temporary status failure/);
     const reads = t.calls.filter(call => call.method === 'status').length;
     const log = JSON.parse(t.storage.get('dsh-git-commit:transport-errors'));
@@ -1263,7 +1263,7 @@ test('a transient status failure keeps the last snapshot and recovers without a 
     await tick(900);
     assert.equal(t.calls.filter(call => call.method === 'status').length, reads, 'do not retry every poll');
     const recovered = await tick(4500);
-    assert.match(recovered, /updated.*[+]8.*−2/);
+    assert.match(recovered, /updated.*[+]8.*-2/);
     assert.doesNotMatch(recovered, /temporary status failure/);
   } finally { t.unmount(panel); }
 });
@@ -1283,10 +1283,10 @@ test('a late poll does not replace the status read after a commit', async () => 
     const stats = dom => textOf(readVirtualDom(dom, node => node.props?.className === 'dgc-numbers'));
     await readVirtualDom(t.render(panel), matchButton('Stage and commit all changes'))[0].props.onClick();
     assert.equal(reads, 3, 'the commit gets a fresh query');
-    assert.match(stats(t.render(panel)), /[+]0.*−0/);
+    assert.match(stats(t.render(panel)), /[+]0.*-0/);
     poll.resolve({ isRepository: true, branch: 'main', additions: 268, deletions: 141 });
     await t.settle();
-    assert.match(stats(t.render(panel)), /[+]0.*−0/);
+    assert.match(stats(t.render(panel)), /[+]0.*-0/);
   } finally { poll.resolve(); t.unmount(panel); }
 });
 
@@ -1298,7 +1298,7 @@ test('initial status without a snapshot does not look like a clean worktree', as
     t.render(panel); await t.settle();
     const text = textOf(t.render(panel));
     assert.match(text, /Loading…/);
-    assert.doesNotMatch(text, /[+]0|−0/);
+    assert.doesNotMatch(text, /[+]0|-0/);
   } finally { t.unmount(panel); pending.resolve(); }
 });
 
@@ -1476,7 +1476,7 @@ test('regular commit stays enabled when the previous Host reports line changes w
   try {
     t.render(panel); await t.settle(); t.render(panel); await t.settle();
     const dom = t.render(panel);
-    assert.match(textOf(dom), /main.*\+154.*−93/);
+    assert.match(textOf(dom), /main.*\+154.*-93/);
     const button = readVirtualDom(dom, matchButton('Stage and commit all changes'))[0];
     assert.equal(button.props.disabled, false, 'positive status must enable Commit even without hasChanges');
     await button.props.onClick();
