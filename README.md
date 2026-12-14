@@ -4,6 +4,8 @@ A draggable **Git status + AI commit** panel for [DeepSeek Harness](https://gith
 
 ## Compatibility
 
+Verified with DSH 0.3.0-rc.2 through source review, automated tests and isolated Web loading.
+
 Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. The Desktop panel was visible after startup. No live Git operations or online model requests were performed.
 
 ## Install
