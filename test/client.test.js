@@ -1449,6 +1449,27 @@ test('ignore subpaths sits before the inventory and saves add, remove and defaul
   } finally { delayedScan.resolve(staleGroup); t.unmount(settings); t.unmount(panel); }
 });
 
+test('a subrepository refused by Git\'s ownership check shows a short localized hint in the panel and settings', async () => {
+  const t = clientHarness({ workspaceResponse: (_request, value) => ({
+    ...value,
+    scanError: 'models/medleyvox/code: Git refused the directory (dubious ownership; see safe.directory)',
+    scanErrorKind: 'unsafe_directory', scanErrorPath: 'models/medleyvox/code',
+  }) });
+  const panel = t.mount('shell.overlay'), settings = t.mount('sidebar.right.pane.tab');
+  const alerts = dom => readVirtualDom(dom, node => node.props?.role === 'alert').map(textOf);
+  try {
+    t.render(panel); await t.settle(); t.render(panel);
+    t.render(settings); await t.settle(); t.render(settings); await t.settle();
+    const english = 'Subrepository models/medleyvox/code is owned by a different account, so Git refused it (add it to safe.directory)';
+    assert.deepEqual(alerts(t.render(panel)), [english]);
+    assert.deepEqual(alerts(t.render(settings)), [english]);
+    t.locale.setLocale('zh');
+    assert.match(textOf(t.render(panel)), /子仓库 models\/medleyvox\/code 的目录所有者与当前用户不同，Git 拒绝访问/);
+    assert.match(textOf(t.render(settings)), /子仓库 models\/medleyvox\/code 的目录所有者与当前用户不同，Git 拒绝访问/);
+    assert.doesNotMatch(textOf(t.render(panel)) + textOf(t.render(settings)), /Could not complete the subrepository scan|未能完整扫描|Command failed/);
+  } finally { t.unmount(settings); t.unmount(panel); }
+});
+
 test('regular commit stays enabled when the previous Host reports line changes without hasChanges', async () => {
   const t = clientHarness({ legacyStatus: true, statusResponse: (_request, status) => ({ ...status, additions: 154, deletions: 93 }) });
   const panel = t.mount('shell.overlay');

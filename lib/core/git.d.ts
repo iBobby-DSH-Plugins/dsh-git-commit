@@ -7,6 +7,11 @@ export declare function git(cwd: string, args: string[], options?: {
 export declare function repoRoot(cwd: unknown): Promise<string>;
 /** Return null for an existing directory outside a Git working tree. Other errors are real failures. */
 export declare function repoRootOrNull(cwd: unknown): Promise<string | null>;
+/** Summarize a Git failure for the panel. execFile's first message line hides Git's own explanation in stderr. */
+export declare function gitFailure(error: unknown): {
+    reason: string;
+    kind?: 'unsafe_directory';
+};
 export declare function headSha(root: string): Promise<string>;
 export declare function branchName(root: string): Promise<string>;
 export declare function parseNumstat(raw: string): {

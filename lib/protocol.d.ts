@@ -24,6 +24,8 @@ export interface GitRepositoryEntry {
     relativePath: string;
     name: string;
 }
+/** A subrepository scan failure Git explained in a recognized way. */
+export type GitScanErrorKind = 'unsafe_directory';
 export interface GitWorkspace {
     directory: string;
     root: string | null;
@@ -32,7 +34,11 @@ export interface GitWorkspace {
     ignoredSubrepositoryDirs: string[];
     /** Selected children for the panel; all discovered children for a settings preview. */
     children: GitRepositoryEntry[];
+    /** First directory Git could not confirm, as `path: reason`, with a count when more failed. */
     scanError?: string;
+    /** Set when the first failure is a recognized Git refusal; `scanErrorPath` is that directory. */
+    scanErrorKind?: GitScanErrorKind;
+    scanErrorPath?: string;
 }
 export declare const DEFAULT_MODEL_CONCURRENCY = 4;
 export declare const DEFAULT_RETRY_COUNT = 1;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { git, repoRoot, visibleStatus, plannedMode, preparedSnapshot, commitPrepared, parseNumstat } from '../lib/core/git.js';
+import { git, repoRoot, gitFailure, visibleStatus, plannedMode, preparedSnapshot, commitPrepared, parseNumstat } from '../lib/core/git.js';
 import { GitCommitService } from '../lib/core/service.js';
 import { InstructionStore } from '../lib/core/store.js';
 import { reasoningSelection, activeInstructions, cleanMessage, splitFileDiffs, previewFileDiff, parseReadDecisions, generateMessage } from '../lib/core/message.js';
@@ -23,6 +23,23 @@ async function fixture(fn) {
   } finally { await rm(root,{recursive:true,force:true}); }
 }
 const ctx = {llm:{listProviders:()=>[], listModels:async()=>[]},get:()=>undefined};
+
+test('gitFailure surfaces Git\'s own explanation instead of execFile\'s command line', () => {
+  const ownership = gitFailure({
+    message: "Command failed: git -C C:/x/code rev-parse --show-toplevel\nfatal: detected dubious ownership in repository at 'C:/x/code'",
+    stderr: "fatal: detected dubious ownership in repository at 'C:/x/code'\n'C:/x/code' is owned by:\n\tBUILTIN/Administrators\n",
+  });
+  assert.equal(ownership.kind, 'unsafe_directory');
+  assert.doesNotMatch(ownership.reason, /Command failed/);
+  const invalid = gitFailure({
+    message: 'Command failed: git -C C:/x/invalid rev-parse --show-toplevel\nfatal: invalid gitfile format: .git',
+    stderr: 'fatal: invalid gitfile format: .git\n',
+  });
+  assert.deepEqual(invalid, { reason: 'fatal: invalid gitfile format: .git' });
+  assert.equal(gitFailure({ stderr: 'warning: an earlier hint\nfatal: the real cause\n' }).reason, 'fatal: the real cause');
+  assert.deepEqual(gitFailure(new Error('spawn git ENOENT')), { reason: 'spawn git ENOENT' });
+  assert.deepEqual(gitFailure('plain'), { reason: 'plain' });
+});
 
 test('staged only never commits unstaged changes, returns 7-char hash and accurate lines', async()=>fixture(async root=>{
   await writeFile(join(root,'a.txt'),'one\ntwo\n');

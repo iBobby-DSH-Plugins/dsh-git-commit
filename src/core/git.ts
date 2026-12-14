@@ -54,6 +54,18 @@ export async function repoRootOrNull(cwd: unknown) {
   }
 }
 
+/** Summarize a Git failure for the panel. execFile's first message line hides Git's own explanation in stderr. */
+export function gitFailure(error: unknown): { reason: string; kind?: 'unsafe_directory' } {
+  const { stderr, message } = details(error)
+  const lines = (stderr ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  if (/detected dubious ownership/i.test(stderr ?? ''))
+    return { kind: 'unsafe_directory', reason: 'Git refused the directory (dubious ownership; see safe.directory)' }
+  const first = (prefix: string) => lines.find((line) => line.startsWith(prefix))
+  return {
+    reason: first('fatal:') ?? first('error:') ?? first('warning:') ?? lines[0] ?? String(message ?? error).split('\n')[0],
+  }
+}
+
 export async function headSha(root: string) {
   try {
     return (await git(root, ['rev-parse', '--verify', 'HEAD'])).trim()

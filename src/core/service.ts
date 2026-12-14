@@ -196,7 +196,7 @@ export class GitCommitService {
       return {
         directory, root, includeSubrepositories, ignoredSubrepositoryDirs,
         children: request.discover === true ? discovered : discovered.filter((child) => !excluded.has(child.relativePath)),
-        ...(scan?.error ? { scanError: scan.error } : {}),
+        ...(scan?.error ? { scanError: scan.error, ...(scan.errorKind ? { scanErrorKind: scan.errorKind, scanErrorPath: scan.errorPath } : {}) } : {}),
       }
     })
   }

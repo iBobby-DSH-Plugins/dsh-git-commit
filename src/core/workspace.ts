@@ -1,7 +1,7 @@
 import { readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep, basename } from 'node:path'
-import type { GitRepositoryEntry } from '../protocol.js'
-import { git, repoRoot, worktreeExclusionPathspecs } from './git.js'
+import type { GitRepositoryEntry, GitScanErrorKind } from '../protocol.js'
+import { git, repoRoot, worktreeExclusionPathspecs, gitFailure } from './git.js'
 
 export function childPath(directory: string, target: string) {
   const path = relative(directory, target)
@@ -15,6 +15,9 @@ export interface WorkspaceScan {
   /** Non-selectable worktrees and pruned directories that grouped staging must not cross. */
   boundaries: string[]
   error?: string
+  /** Recognized cause and path of `error`, so clients can show a localized hint. */
+  errorKind?: GitScanErrorKind
+  errorPath?: string
 }
 
 /** A directory walk anchored at the real cwd. Git confirms each .git candidate. */
@@ -26,11 +29,17 @@ export async function scanWorkspace(
   const boundaries: string[] = []
   const pending = [directory]
   let firstError: string | undefined
+  let firstKind: GitScanErrorKind | undefined
+  let firstPath: string | undefined
   let firstCause: unknown
   let failures = 0
   const fail = (path: string, error: unknown) => {
-    if (failures++ === 0) firstCause = error
-    firstError ??= (childPath(directory, path) ?? '.') + ': ' + (error instanceof Error ? error.message.split('\n')[0] : String(error))
+    if (failures++ !== 0) return
+    const failure = gitFailure(error)
+    firstCause = error
+    firstKind = failure.kind
+    firstPath = childPath(directory, path) ?? '.'
+    firstError = firstPath + ': ' + failure.reason
   }
   while (pending.length) {
     const path = pending.pop()!
@@ -62,10 +71,14 @@ export async function scanWorkspace(
   }
   if (failures) await onError?.(firstCause, failures)
   children.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
+  const failure = firstError === undefined ? {} : {
+    error: failures > 1 ? firstError + ' (+' + (failures - 1) + ')' : firstError,
+    ...(firstKind ? { errorKind: firstKind, errorPath: firstPath } : {}),
+  }
   return {
     children,
     boundaries,
-    ...(firstError ? { error: failures > 1 ? firstError + ' (+' + (failures - 1) + ')' : firstError } : {}),
+    ...failure,
   }
 }
 

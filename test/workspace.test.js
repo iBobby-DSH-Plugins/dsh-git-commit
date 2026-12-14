@@ -128,7 +128,8 @@ test('ignored directory names prune any depth and protect grouped staging withou
   const baseline = await preview();
   assert.deepEqual(baseline.ignoredSubrepositoryDirs, DEFAULT_IGNORED_SUBREPOSITORY_DIRS);
   assert.deepEqual(baseline.children.map(child => child.root), [ignored, decoy]);
-  assert.match(baseline.scanError, /invalid/);
+  assert.match(baseline.scanError, /^areas\/cache\/invalid: fatal: invalid gitfile format/);
+  assert.equal(baseline.scanErrorKind, undefined, 'an unrecognized failure stays a plain reason');
   await save({ subrepositorySelection: { 'areas/cache/repo': false } });
   assert.deepEqual((await save({ ignoredSubrepositoryDirs: [' .agent-work ', 'cache', 'cache'] })).ignoredSubrepositoryDirs, ['.agent-work', 'cache']);
   const pruned = await preview();

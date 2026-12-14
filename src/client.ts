@@ -25,6 +25,7 @@ const sameDirectoryNames = (a: readonly string[], b: readonly string[]) =>
 
 function sameWorkspace(a: GitWorkspace, b: GitWorkspace, compareInclusion = true) {
   return a.directory === b.directory && a.root === b.root && a.scanError === b.scanError &&
+    a.scanErrorKind === b.scanErrorKind && a.scanErrorPath === b.scanErrorPath &&
     (!compareInclusion || a.includeSubrepositories === b.includeSubrepositories) &&
     sameDirectoryNames(a.ignoredSubrepositoryDirs, b.ignoredSubrepositoryDirs) &&
     a.children.length === b.children.length && a.children.every((child, i) => {
@@ -134,6 +135,7 @@ const translations = {
     subrepositories: '子仓库相对路径',
     noSubrepositories: '没有发现子仓库',
     scanFailed: '未能完整扫描子仓库：{reason}',
+    scanUnsafeDirectory: '子仓库 {reason} 的目录所有者与当前用户不同，Git 拒绝访问（需加入 safe.directory）',
     modelConcurrency: '并发数',
     retryCount: '重试次数',
     invalidRetryCount: '请输入大于或等于 0 的整数',
@@ -203,6 +205,7 @@ const translations = {
     subrepositories: 'Relative subrepository paths',
     noSubrepositories: 'No subrepositories found',
     scanFailed: 'Could not complete the subrepository scan: {reason}',
+    scanUnsafeDirectory: 'Subrepository {reason} is owned by a different account, so Git refused it (add it to safe.directory)',
     modelConcurrency: 'Concurrency',
     retryCount: 'Retry count',
     invalidRetryCount: 'Enter a whole number of at least 0',
@@ -671,6 +674,11 @@ function apply(ctx: ClientContext) {
   const localeSnapshot = () => ctx.locale.getSnapshot()
   const errorText = (value: TextError) =>
     typeof value === 'object' ? t(value.key, { reason: value.reason }) : value
+  // A descriptor, not translated text, so a language change re-renders it.
+  const scanMessage = (workspace: GitWorkspace): TextError =>
+    workspace.scanErrorKind === 'unsafe_directory' && workspace.scanErrorPath
+      ? { key: 'scanUnsafeDirectory', reason: workspace.scanErrorPath }
+      : workspace.scanError ? { key: 'scanFailed', reason: workspace.scanError } : ''
   ctx.effect(
     () => ctx.locale.register(LOCALE_NS, translations),
     'dsh-git-commit: locales',
@@ -1352,7 +1360,7 @@ function apply(ctx: ClientContext) {
       visibility.getSnapshot,
     )
     const [groupEntry, setGroupEntry] = React.useState<{ cwd: string; group: GitWorkspace } | null>(null)
-    const [groupError, setGroupError] = React.useState('')
+    const [groupError, setGroupError] = React.useState<TextError>('')
     const group = groupEntry && groupEntry.cwd === cwd ? groupEntry.group : null
     const children = group?.includeSubrepositories ? group.children : []
     const workspaceCwd = group?.includeSubrepositories ? group.directory : undefined
@@ -1390,12 +1398,12 @@ function apply(ctx: ClientContext) {
       setNotice('')
       const updateGroup = (group: GitWorkspace) => {
         setGroupEntry((current) => current?.cwd === cwd && sameWorkspace(current.group, group) ? current : { cwd, group })
-        setGroupError(group.scanError ?? '')
+        setGroupError(scanMessage(group))
       }
       const applySelection = ({ includeSubrepositories, excludedSubrepositoryPaths, ignoredSubrepositoryDirs }: WorkspaceSelection) => {
         const source = discovery
         if (!includeSubrepositories) setGroupError('')
-        else if (source) setGroupError(source.scanError ?? '')
+        else if (source) setGroupError(scanMessage(source))
         setGroupEntry((current) => {
           const base = source ?? (current?.cwd === cwd ? current.group : undefined)
           if (!base) return current
@@ -1404,8 +1412,11 @@ function apply(ctx: ClientContext) {
           const children = includeSubrepositories ? base.children.filter((child) =>
             !excluded.has(child.relativePath) && !child.relativePath.split('/').some((part) => ignored.has(part))) : []
           const matchesRules = sameDirectoryNames(base.ignoredSubrepositoryDirs, ignoredSubrepositoryDirs)
+          const scanFailed = includeSubrepositories && matchesRules
           const group = { ...base, includeSubrepositories, ignoredSubrepositoryDirs, children,
-            scanError: includeSubrepositories && matchesRules ? base.scanError : undefined }
+            scanError: scanFailed ? base.scanError : undefined,
+            scanErrorKind: scanFailed ? base.scanErrorKind : undefined,
+            scanErrorPath: scanFailed ? base.scanErrorPath : undefined }
           return current?.cwd === cwd && sameWorkspace(current.group, group) ? current : { cwd, group }
         })
       }
@@ -1717,7 +1728,7 @@ function apply(ctx: ClientContext) {
         })),
       ) : null,
       !collapsed && (groupError || windowNotice) ? h('div', { className: 'dgc-notice dgc-error', role: 'alert' },
-        panelText(groupError ? t('scanFailed', { reason: groupError }) : errorText(windowNotice)),
+        panelText(groupError ? errorText(groupError) : errorText(windowNotice)),
       ) : null,
       ),
     )
@@ -2110,7 +2121,7 @@ function apply(ctx: ClientContext) {
         ? h('div', { key: 'no-subdirectories', className: 'dgc-subtle' }, t(visiblePreview ? 'noSubrepositories' : 'loading')) : null,
       visiblePreview?.error || visiblePreview?.value?.scanError ? h('div', {
         key: 'scan-error', className: 'dgc-notice dgc-error', role: 'alert',
-      }, t('scanFailed', { reason: visiblePreview.error ?? visiblePreview.value?.scanError })) : null,
+      }, visiblePreview.error ?? errorText(scanMessage(visiblePreview.value!))) : null,
     ]
     const content = !form
       ? null
