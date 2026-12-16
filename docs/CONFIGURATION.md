@@ -11,7 +11,7 @@ The preview recursively finds independent Git worktrees, excluding symlinked dir
 
 **Ignore subpaths** matches whole directory names at any depth, not relative paths or glob patterns. The default names are:
 
-- Dependencies and caches: `node_modules`, `.pnpm-store`, `.venv`, `__pycache__`, `.cache`, `vendor`.
+- Dependencies and caches: `node_modules`, `.pnpm-store`, `.venv`, `.uv-cache`, `__pycache__`, `.cache`, `vendor`.
 - Build output and tooling: `.svelte-kit`, `.wrangler`, `target`, `.build`, `build`, `dist`, `out`.
 - Plugin and worktree directories: `.agent-work`, `git-worktree`, `worktrees`, `.worktrees`.
 

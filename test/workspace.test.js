@@ -178,7 +178,7 @@ test('expanded defaults prune common trees and a workspace can opt tracked vendo
   const scope = { cwd: main, workspaceCwd: main };
   const defaults = (await preview()).ignoredSubrepositoryDirs;
   assert.deepEqual(defaults, [
-    '.agent-work', 'node_modules', '.pnpm-store', '.venv', '__pycache__',
+    '.agent-work', 'node_modules', '.pnpm-store', '.venv', '.uv-cache', '__pycache__',
     '.svelte-kit', '.wrangler', '.cache', 'target', '.build', 'build', 'dist', 'out', 'vendor',
     'git-worktree', 'worktrees', '.worktrees',
   ]);
@@ -200,6 +200,18 @@ test('expanded defaults prune common trees and a workspace can opt tracked vendo
   const restored = await preview();
   assert.deepEqual(restored.ignoredSubrepositoryDirs, defaults);
   assert.deepEqual(restored.children, []);
+}));
+
+test('default ignore rules prune uv cache git placeholders before Git confirms them', async () => fixture(async (base, service) => {
+  const main = await repo(join(base, 'workspace'));
+  const cache = join(main, '.uv-cache', 'sdists-v9');
+  await mkdir(cache, { recursive: true });
+  await writeFile(join(cache, '.git'), '');
+  await writeFile(join(cache, '.gitignore'), '*');
+  const preview = await service.workspaceRepositories({ cwd: main, discover: true });
+  assert.ok(preview.ignoredSubrepositoryDirs.includes('.uv-cache'));
+  assert.deepEqual(preview.children, []);
+  assert.equal(preview.scanError, undefined, 'the empty .git placeholder is not a subrepository failure');
 }));
 
 test('group staging excludes nested roots under ignored directories without a partial add failure', async () => fixture(async (base, service) => {
