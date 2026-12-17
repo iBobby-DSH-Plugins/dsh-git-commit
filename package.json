@@ -44,6 +44,7 @@
     "src"
   ],
   "scripts": {
+    "prompts:format": "node scripts/prompt-markdown.mjs",
     "test": "node scripts/check.mjs test",
     "check": "node scripts/check.mjs all",
     "typecheck": "tsc -p tsconfig.host.json && tsc -p tsconfig.client.json",

@@ -119,7 +119,7 @@ test('large Diff routes through exactly one classification call and one final ge
   };
   const calls = [];
   const output = await generateMessage(snapshot,
-    { globalInstruction: 'English', repositoryInstruction: 'Scope: database', inheritGlobal: true },
+    { globalInstruction: 'English\n  preserve this indent', repositoryInstruction: 'Scope: database', inheritGlobal: true },
     async payload => {
       calls.push(payload);
       if (payload.purpose === 'classify') return '{"decisions":[{"id":1,"readFullDiff":false}]}';
@@ -136,7 +136,9 @@ test('large Diff routes through exactly one classification call and one final ge
   assert.equal(calls[0].reasoningEffort, 'low');
   assert.equal(calls[1].purpose, 'generate');
   assert.equal(calls[1].reasoningEffort, 'low');
-  assert.match(calls[1].system, /GLOBAL COMMIT INSTRUCTION/);
+  assert.match(calls[0].system, /completely to write an accurate commit message\.\nFor each candidate/);
+  assert.match(calls[1].system, /type\(scope\): short imperative summary\), up to 72 characters/);
+  assert.match(calls[1].system, /GLOBAL COMMIT INSTRUCTION:\nEnglish\n  preserve this indent/);
   assert.match(calls[1].system, /Scope: database/);
   assert.match(calls[1].prompt, /TRUNCATED GIT PATCH PREVIEW/);
   assert.match(calls[1].prompt, /drizzle\/0001_add_columns\.sql/);

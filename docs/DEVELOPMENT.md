@@ -2,6 +2,8 @@
 
 This is a TypeScript Cordis Host/Client plugin. Edit `src/`; `pnpm build:runtime` generates committed `lib/` JS, maps and declarations. The Client uses DSH's `window.__ModuleLoader__`; installation needs no compiler. Node **22.22.1+** is required.
 
+Edit static model instructions in `prompts/*.md`. Run `pnpm prompts:format` to wrap prose at 80 columns, then `pnpm build:runtime` to inline the compiled text. Blank lines and lists are preserved; a trailing backslash marks a required line break. User-provided instructions never go through this formatter.
+
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
