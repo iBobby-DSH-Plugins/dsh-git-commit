@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Floating Git stats and AI commits with native DSH LLM, authenticated RPC, settings and shared service",
   "icon": "./icon.svg",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "lib/index.js",
   "exports": {
     ".": {

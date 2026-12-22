@@ -41,4 +41,4 @@ A successful commit can notify the requesting Session's model at the next accept
 - [Development](docs/DEVELOPMENT.md) · [Release procedure](docs/RELEASING.md)
 - [Development rules](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/AGENTS.md) · [Third-party licenses](THIRD_PARTY.md)
 
-[MIT](LICENSE).
+[MITNC-1.0](LICENSE).
