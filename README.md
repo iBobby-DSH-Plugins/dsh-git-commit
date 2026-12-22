@@ -1,44 +1,33 @@
-# dsh-git-commit
+# Git 提交面板
 
-A draggable **Git status + AI commit** panel for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It shows the current Session's repository, generates commit messages using a configured DSH model, and offers explicit Push and Merge-and-delete actions.
+简体中文 · [English](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/README.en.md)
 
-## Compatibility
+在会话浮窗中查看多个仓库的改动，用 DSH 模型生成提交信息并提交。
 
-Verified with DSH 0.3.0-rc.4 through source review, automated tests and isolated Web loading.
+![主仓库 main 和 calendar 子仓库的改动与提交按钮](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-git-commit/main/docs/images/repositories.webp)
 
-Verified with DSH 0.3.0-rc.1 through source review, automated checks and an isolated Web session. The Desktop panel was visible after startup. No live Git operations or online model requests were performed.
+已验证 DSH 0.3.0-rc.4 的源码、自动化检查及隔离 Web 加载，尚未在该版 Desktop 实测。
 
-## Install
+插件声明的 Node.js 版本范围 `>=22.22.1`
 
-For Desktop CLI installation, launch the app once to create its profile, fully quit it, and use the app-provided DSH CLI (Desktop menu **Manage dsh Command…**). Install into the profile you use:
+## 安装与使用
 
-```sh
-dsh plugin --profile desktop add "git+https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git"
-# For CLI web, use --profile web instead.
-```
-
-Or use **Plugins → Add plugin → Git repository** with:
+在 DSH Desktop 的「插件 → 添加插件 → Git 仓库」中粘贴以下地址，安装后完全退出并重新打开 DSH。
 
 ```text
 https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git
 ```
 
-Requires Node **^24.22.3 || >=26.13.1**. Restart the corresponding DSH Host after installation; Desktop requires a full quit and reopen. Remove an old unscoped `dsh-git-commit` installation first to avoid duplicate registration. See [installation and troubleshooting](docs/INSTALLATION.md).
+打开 Git 工作区或包含多个仓库的目录，拖动面板到合适位置。按仓库核对分支和增删行数，再选择单独或批量提交。
 
-## Use
+## 会提交哪些改动？
 
-Open a conversation in a Git worktree or a directory containing repositories. **Include subrepositories** is on by default in Repository settings, and each discovered repository is checked by default. The floating panel shows checked subrepositories with their branches, changed-line counts, and commit actions even when the directory itself is not a Git worktree. The main repository appears only when present, and **Commit all repositories** includes all checked subrepositories. Models share a configurable concurrency limit across repositories (default 4).
+- 子仓库默认勾选。「提交全部仓库」会包含所有勾选的子仓库。
+- 已暂存时只提交暂存区。否则先暂存全部未忽略且未被面板排除的改动，再交给配置的模型生成信息。生成失败时改动仍保留在暂存区。
+- **提交不会自动推送**。推送和「合并并删除」需要单独操作。后者合入本地默认分支，成功后删除本地源分支。
 
-If changes are already staged, Commit uses only that index. Otherwise it stages all non-ignored worktree changes **before** generating the message; a generation failure leaves them staged for inspection or retry. Git hooks run normally. Commit never pushes automatically. Push and Merge-and-delete are separate user actions; merging switches to the existing local default branch and safely deletes the local source branch. Conflicts are preserved for inspection.
+[面板设置](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/docs/CONFIGURATION.md) · [安装与排错](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/docs/INSTALLATION.md) · [Git 操作细节](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/docs/ARCHITECTURE.md)
 
-A successful commit can notify the requesting Session's model at the next accepted step with messages, without waking an idle Agent or adding a user Chat message.
+## 来源与许可
 
-## Documentation
-
-- [Settings and panel behavior](docs/CONFIGURATION.md)
-- [Architecture and Git side effects](docs/ARCHITECTURE.md)
-- [Host service API](docs/API.md)
-- [Development](docs/DEVELOPMENT.md) · [Release procedure](docs/RELEASING.md)
-- [Development rules](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/AGENTS.md) · [Third-party licenses](THIRD_PARTY.md)
-
-[MITNC-1.0](LICENSE).
+iBobby 的原创代码和文档采用 [MITNC-1.0](LICENSE)。[参考项目与依赖许可](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/THIRD_PARTY.md)
