@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Git 提交",
+    "title": "Git 提交面板",
     "description": "浮动的 Git 状态面板：用 DSH 模型生成提交信息、一键提交，并支持按仓库配置。"
   }
 }

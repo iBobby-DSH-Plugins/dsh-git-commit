@@ -1,6 +1,6 @@
 {
   "name": "@ibobbyts/dsh-git-commit",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "description": "Floating Git stats and AI commits with native DSH LLM, authenticated RPC, settings and shared service",
   "icon": "./icon.svg",
@@ -13,7 +13,8 @@
     },
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "dsh": {
     "bundle": {
