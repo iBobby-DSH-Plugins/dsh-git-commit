@@ -10,7 +10,7 @@ pnpm check
 npm pack --dry-run
 ```
 
-The tests cover the Host authenticated route, Git snapshot isolation, Diff routing, commit results, settings persistence, Client registry/Session initialization, position boundaries/resize/reset, LLM metrics, recursive repository discovery, nested staging isolation, grouped setting inheritance, shared model limits, and independent batch outcomes. The Client test harness is a lightweight React-hook simulation, not a real Electron/Desktop renderer. Always test a new release in DSH Desktop as well.
+The tests cover the Host authenticated route, Git snapshot isolation, Diff routing, commit results, settings persistence, Client registry/Session initialization, Session panel section registration/rendering and scoped Session props, LLM metrics, recursive repository discovery, nested staging isolation, grouped setting inheritance, shared model limits, and independent batch outcomes. The Client test harness is a lightweight React-hook simulation, not a real Electron/Desktop renderer. Always test a new release in DSH Desktop as well.
 
 Package identity: the DSH Client module registration ID passed to `window.__ModuleLoader__.load()` **must equal** `package.json.name` (`@ibobbyts/dsh-git-commit`), because the boot graph uses npm package names. The Host-side `cordis.patch.yml` row key remains `dsh-git-commit`, and the injected Cordis service remains `gitCommit`. Changing the npm package scope without updating the Client registration makes the entire UI fail to load; a test asserts their equality.
 

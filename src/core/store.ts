@@ -22,23 +22,6 @@ const countdownColor = (value: unknown) =>
   typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)
     ? value.toLowerCase()
     : DEFAULT_COUNTDOWN_COLOR
-const validFloatingPosition = (
-  value: unknown,
-): value is { right: number; top: number } =>
-  value !== null &&
-  value !== undefined &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  'right' in value &&
-  'top' in value &&
-  typeof value.right === 'number' &&
-  typeof value.top === 'number' &&
-  Number.isFinite(value.right) &&
-  Number.isFinite(value.top) &&
-  value.right >= 0 &&
-  value.top >= 0 &&
-  value.right <= 100000 &&
-  value.top <= 100000
 const defaults = (): Stored => ({
   version: 1,
   global: {
@@ -48,7 +31,6 @@ const defaults = (): Stored => ({
     autoHideNonGit: false,
     showTokenDetails: false,
     countdownColor: DEFAULT_COUNTDOWN_COLOR,
-    floatingPosition: null,
   },
   repositories: {},
   workspaces: {},
@@ -185,12 +167,6 @@ export class InstructionStore {
       autoHideNonGit: data.global?.autoHideNonGit === true,
       showTokenDetails: data.global?.showTokenDetails === true,
       countdownColor: countdownColor(data.global?.countdownColor),
-      floatingPosition: validFloatingPosition(data.global?.floatingPosition)
-        ? {
-            right: data.global.floatingPosition.right,
-            top: data.global.floatingPosition.top,
-          }
-        : null,
       repositoryInstruction:
         typeof repo.instruction === 'string' && repo.instruction.trim()
           ? repo.instruction
@@ -215,7 +191,6 @@ export class InstructionStore {
       'autoHideNonGit',
       'showTokenDetails',
       'countdownColor',
-      'floatingPosition',
       'includeSubrepositories',
       'subrepositorySelection',
       'ignoredSubrepositoryDirs',
@@ -267,23 +242,6 @@ export class InstructionStore {
           throw new Error('countdownColor must be a #RRGGBB color')
         }
         global.countdownColor = patch.countdownColor.toLowerCase()
-      }
-      if ('floatingPosition' in patch) {
-        if (
-          patch.floatingPosition !== null &&
-          !validFloatingPosition(patch.floatingPosition)
-        ) {
-          throw new Error(
-            'floatingPosition must be null or finite nonnegative right/top coordinates',
-          )
-        }
-        global.floatingPosition =
-          patch.floatingPosition === null
-            ? null
-            : {
-                right: patch.floatingPosition.right,
-                top: patch.floatingPosition.top,
-              }
       }
       if ('repositoryInstruction' in patch)
         current.instruction = string(

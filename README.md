@@ -2,9 +2,7 @@
 
 简体中文 · [English](https://github.com/iBobby-DSH-Plugins/dsh-git-commit/blob/main/README.en.md)
 
-在会话浮窗中查看多个仓库的改动，用 DSH 模型生成提交信息并提交。
-
-![主仓库 main 和 calendar 子仓库的改动与提交按钮](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-git-commit/main/docs/images/repositories.webp)
+在 DSH 会话面板中查看多个仓库的改动，用 DSH 模型生成提交信息并提交。
 
 已验证 DSH 0.3.0-rc.4 的源码、自动化检查及隔离 Web 加载，尚未在该版 Desktop 实测。
 
@@ -18,7 +16,7 @@
 https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git
 ```
 
-打开 Git 工作区或包含多个仓库的目录，拖动面板到合适位置。按仓库核对分支和增删行数，再选择单独或批量提交。
+打开 Git 工作区或包含多个仓库的目录，切到 Chat 视图并展开右上角的会话面板（Session panel）。插件以「Git 提交」分栏显示在面板中，可折叠或与其他分栏拖动排序。按仓库核对分支和增删行数，再选择单独或批量提交。
 
 ## 会提交哪些改动？
 

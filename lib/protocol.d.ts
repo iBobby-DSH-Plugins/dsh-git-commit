@@ -80,17 +80,12 @@ export interface GitCommitSettings {
     globalInstruction: string;
     repositoryInstruction: string;
     inheritGlobal: boolean;
-    /** Global preference, defaults to false; affects floating panel only. */
+    /** Global preference, defaults to false; hides the Session panel section outside Git projects. */
     autoHideNonGit: boolean;
     /** Global setting; defaults to false. */
     showTokenDetails: boolean;
     /** Progress bar color in #rrggbb form; defaults to orange (#f59e0b). */
     countdownColor: string;
-    /** Null means default lower-right anchor. Otherwise saved top/right coordinates in CSS pixels. */
-    floatingPosition: {
-        right: number;
-        top: number;
-    } | null;
     /** Global model selection, null means use the DSH default. */
     model: {
         provider: string;
@@ -170,7 +165,7 @@ export interface GitCommitApi {
     }): Promise<GitWorkspace>;
     settings(request?: GitCommitRequest): Promise<GitCommitSettings>;
     saveSettings(request: GitCommitRequest & {
-        patch: Partial<Pick<GitCommitSettings, 'globalInstruction' | 'repositoryInstruction' | 'inheritGlobal' | 'model' | 'repositoryModel' | 'autoHideNonGit' | 'showTokenDetails' | 'countdownColor' | 'floatingPosition' | 'includeSubrepositories' | 'retryCount'>> & {
+        patch: Partial<Pick<GitCommitSettings, 'globalInstruction' | 'repositoryInstruction' | 'inheritGlobal' | 'model' | 'repositoryModel' | 'autoHideNonGit' | 'showTokenDetails' | 'countdownColor' | 'includeSubrepositories' | 'retryCount'>> & {
             modelConcurrency?: Record<string, number>;
             /** Changed workspace-relative paths only; true selects a child, false excludes it. */
             subrepositorySelection?: Record<string, boolean>;

@@ -2,9 +2,7 @@
 
 [简体中文](README.md) · English
 
-Review changes across repositories and generate commit messages with a DSH model from a floating panel.
-
-![Changes and commit buttons for main and the calendar subrepository](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-git-commit/main/docs/images/repositories.webp)
+Review changes across repositories and generate commit messages with a DSH model from a section in the DSH Session panel.
 
 DSH 0.3.0-rc.4 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
 
@@ -18,7 +16,7 @@ In DSH Desktop, open Plugins → Add plugin → Git repository and paste this UR
 https://github.com/iBobby-DSH-Plugins/dsh-git-commit.git
 ```
 
-Open a Git project or a folder containing repositories. Drag the panel into place, check branches and line counts, then commit individually or in bulk.
+Open a Git project or a folder containing repositories, switch to the Chat view and open the Session panel from the top-right header. The plugin appears as the **Git commit** section, which you can fold or drag to reorder beside the other sections. Check branches and line counts, then commit individually or in bulk.
 
 ## What gets committed?
 

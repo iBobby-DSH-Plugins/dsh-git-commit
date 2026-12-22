@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Git Commit Panel",
-    "description": "Floating Git status panel with AI-generated commit messages, one-click commits, and per-repository settings."
+    "description": "Git status section in the DSH Session panel with AI-generated commit messages, one-click commits, and per-repository settings."
   }
 }

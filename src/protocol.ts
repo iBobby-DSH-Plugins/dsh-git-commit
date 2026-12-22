@@ -87,14 +87,12 @@ export interface GitCommitSettings {
   globalInstruction: string
   repositoryInstruction: string
   inheritGlobal: boolean
-  /** Global preference, defaults to false; affects floating panel only. */
+  /** Global preference, defaults to false; hides the Session panel section outside Git projects. */
   autoHideNonGit: boolean
   /** Global setting; defaults to false. */
   showTokenDetails: boolean
   /** Progress bar color in #rrggbb form; defaults to orange (#f59e0b). */
   countdownColor: string
-  /** Null means default lower-right anchor. Otherwise saved top/right coordinates in CSS pixels. */
-  floatingPosition: { right: number; top: number } | null
   /** Global model selection, null means use the DSH default. */
   model: { provider: string; model: string } | null
   /** Repository-only override; null means inherit the global model selection (fixed UI option value). */
@@ -182,7 +180,6 @@ export interface GitCommitApi {
           | 'autoHideNonGit'
           | 'showTokenDetails'
           | 'countdownColor'
-          | 'floatingPosition'
           | 'includeSubrepositories'
           | 'retryCount'
         >

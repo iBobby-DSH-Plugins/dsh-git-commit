@@ -26,16 +26,14 @@ dsh plugin --profile desktop add "git+https://github.com/iBobby-DSH-Plugins/dsh-
 
 For later updates, check the installed source and revision in the Plugins UI. Keep one copy of the scoped bundle. If DSH reports `ambiguous-install`, remove the old entry before adding the new build.
 
-## Missing floating panel
+## Missing Session panel section
 
-The panel is displayed only for a mounted Conversation Session, not the global Plugins screen. If the Client module is present but the overlay is absent, open Desktop DevTools and inspect:
+The commit UI is a custom section of DSH's official Session panel. It appears only in the Chat view while that panel is open, and the sheet shows **Git commit** / **Git 提交**; the Trajectory view and other views do not show it. If the plugin is enabled but the section is absent, confirm the panel is open from the header toggle and check whether the current folder is non-Git with auto-hide enabled. In Desktop DevTools inspect:
 
 ```js
 window.__DSH_BOOT__?.entries?.find(row => row.id === '@ibobbyts/dsh-git-commit')
 document.querySelector('style[data-dsh-git-commit="true"]')
-document.querySelector('.dgc-root')
+document.querySelector('[data-session-panel-section="git-commit"] .dgc-panel')
 ```
 
-A missing boot-graph entry suggests the bundle is disabled or installed to another profile; a missing style tag suggests the Client did not activate. A `loaded without registering "@ibobbyts/dsh-git-commit"` error indicates an outdated Client bundle with the incorrect unscoped module identity (fixed in v0.2.1). Inspect the Desktop console for runtime errors. If the panel is outside its containing viewport, use **Git commit settings → Reset floating window position**; window resizing will also clamp it back into bounds.
-
-Do not alter or remove `$DSH_HOME/dsh-git-commit.json` to fix position unless intentionally resetting all plugin preferences.
+A missing boot-graph entry suggests the bundle is disabled or installed to another profile; a missing style tag suggests the Client did not activate. A `loaded without registering "@ibobbyts/dsh-git-commit"` error indicates an outdated Client bundle with the incorrect unscoped module identity (fixed in v0.2.1). Inspect the Desktop console for runtime errors. Width, scrolling, collapsing, ordering and placement belong to DSH's Session panel; the plugin has no position setting or reset button.

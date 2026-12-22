@@ -15,7 +15,6 @@ import {
 type Stop = () => void
 type TextError = string | { key: string; reason?: string }
 type Translator = (key: string, params?: object) => string
-type Position = { right: number; top: number | null; bottom?: number }
 type RepoStatus = Awaited<ReturnType<GitCommitApi['status']>>
 type WorkspaceSelection = Pick<GitCommitSettings, 'includeSubrepositories' | 'excludedSubrepositoryPaths' | 'ignoredSubrepositoryDirs'>
 type WorkspaceUpdate = { cwd: string } & ({ selection: WorkspaceSelection; rescan: boolean } | { preview: GitWorkspace })
@@ -84,7 +83,6 @@ interface ClientContext {
     }
   }
   sidebarRight: {
-    mounted: { subscribe(fn: Stop): Stop; getSnapshot(): string | undefined }
     openTab(kind: string): unknown
   }
   sidebarRightTabs: { register(spec: object): Stop }
@@ -116,7 +114,6 @@ const translations = {
     notRepository: '当前目录不是 Git 仓库',
     statusUnavailable: 'Git 状态不可用',
     statusRefreshFailed: '未能刷新 Git 状态：{reason}',
-    collapse: '折叠 Git 提交浮窗',
     committing: '正在提交更改',
     committingTitle: '正在提交更改…',
     stagedOnly: '仅提交已暂存的更改',
@@ -168,14 +165,12 @@ const translations = {
     dshDefaultNamed: 'DSH 默认 ({model})',
     globalInstruction: '全局提交指令',
     globalPlaceholder: '适用于所有仓库的提交约定',
-    autoHide: '在非 Git 项目中自动隐藏浮窗',
+    autoHide: '在非 Git 项目中自动隐藏分栏',
     showTokens: '显示 Token 详情',
     countdownColor: '倒计时颜色',
-    resetPosition: '恢复浮窗默认位置',
     loading: '正在加载…',
     notConfigured: '未配置',
     saveFailed: '保存设置失败：{reason}',
-    positionFailed: '保存浮窗位置失败：{reason}',
     commitFailed: '提交失败：{reason}',
     requestFailed: '请求失败',
   },
@@ -186,7 +181,6 @@ const translations = {
     notRepository: 'Not a git repository',
     statusUnavailable: 'Git status unavailable',
     statusRefreshFailed: 'Could not refresh Git status: {reason}',
-    collapse: 'Collapse Git commit',
     committing: 'Committing changes',
     committingTitle: 'Committing changes…',
     stagedOnly: 'Commit staged changes only',
@@ -239,25 +233,20 @@ const translations = {
     dshDefaultNamed: 'DSH default ({model})',
     globalInstruction: 'Global commit instruction',
     globalPlaceholder: 'Shared conventions for every repository',
-    autoHide: 'Automatically hide floating window in non-git projects',
+    autoHide: 'Hide the section in non-git projects',
     showTokens: 'Show token details',
     countdownColor: 'Countdown color',
-    resetPosition: 'Reset floating window position',
     loading: 'Loading…',
     notConfigured: 'Not configured',
     saveFailed: 'Failed to save settings: {reason}',
-    positionFailed: 'Failed to save floating window position: {reason}',
     commitFailed: 'Commit failed: {reason}',
     requestFailed: 'Request failed',
   },
 }
 const CSS = `
-      .dgc-root{position:absolute;z-index:24;pointer-events:none;color:var(--dsw-alias-label-primary);font-size:12px}
-      .dgc-card{pointer-events:auto;width:max-content;min-width:102px;max-width:none;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 8px 26px #0004;padding:10px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
-      .dgc-line{display:flex;align-items:center;gap:8px;min-width:0}.dgc-branch{font-weight:600;font-family:ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;max-width:128px}
-      .dgc-card:not(.dgc-card-collapsed){cursor:grab;touch-action:none}
-      .dgc-card:not(.dgc-card-collapsed):active{cursor:grabbing}
-      .dgc-card [data-dgc-panel-text]{cursor:text;user-select:text}
+      .dgc-panel{width:100%;min-width:0;box-sizing:border-box;padding:0 6px;color:var(--dsw-alias-label-primary);font-size:12px;display:flex;flex-direction:column;gap:8px}
+      .dgc-line{display:flex;align-items:center;gap:8px;min-width:0}.dgc-branch{font-weight:600;font-family:ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;max-width:100%}
+      .dgc-panel [data-dgc-panel-text]{cursor:text;user-select:text}
       .dgc-numbers{font:600 13px ui-monospace,Menlo,monospace;display:flex;align-items:baseline;gap:15px;white-space:nowrap;width:max-content;max-width:100%;min-width:0;overflow:hidden}.dgc-add{color:var(--dsw-alias-state-success-primary)}.dgc-del{color:var(--dsw-alias-state-error-primary)}
       .dgc-button{font:inherit;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:6px 9px;cursor:pointer;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
       .dgc-button:hover:not(:disabled){border-color:var(--dsw-alias-border-l2)}
@@ -271,34 +260,18 @@ const CSS = `
       .dgc-icon-button svg{width:19px;height:19px;display:block;flex-shrink:0}
       .dgc-actions .dgc-primary,.dgc-actions .dgc-secondary{width:36px;height:36px;min-width:36px;flex:0 0 36px;padding:0}
       .dgc-actions .dgc-merge-delete{width:56px;min-width:56px;flex:0 0 56px;gap:3px}
-      /* Keep vertical touch scrolling for the scrollable repository list. */
-      .dgc-card.dgc-card-multi{max-height:min(75vh, calc(100dvh - 12px));overflow:auto;touch-action:pan-y}
       .dgc-repository,.dgc-repository-row,.dgc-repository-list,.dgc-batch-bar{display:flex;flex-direction:column;gap:8px;min-width:0}
-      .dgc-repository-list[hidden],.dgc-repository-list:empty{display:none}
-      .dgc-repository-name{font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .dgc-repository-list:empty{display:none}
+      .dgc-repository-name{font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .dgc-repository-divider{width:100%;border:0;border-top:1px solid var(--dsw-alias-border-l2);margin:0}
       .dgc-icon-button.dgc-batch{flex:none;padding:0 8px;gap:6px}
       .dgc-path-list{margin:0;padding-inline-start:18px;list-style:none}
       .dgc-feedback-divider{width:100%;border:0;border-top:1px solid var(--dsw-alias-border-l2);margin:0 0 8px}
-      .dgc-action-feedback>.dgc-result-subject,.dgc-action-feedback>.dgc-notice{max-width:320px;overflow-wrap:anywhere}
+      .dgc-action-feedback>.dgc-result-subject,.dgc-action-feedback>.dgc-notice{max-width:100%;overflow-wrap:anywhere}
       .dgc-action-feedback>.dgc-notice{white-space:pre-wrap}
-      .dgc-fold{display:inline-flex;align-items:center;justify-content:center;margin-left:auto;width:24px;height:24px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);border-radius:6px;cursor:pointer;flex-shrink:0;padding:0}
-      .dgc-fold:hover{background:rgba(128,136,150,.15);color:var(--dsw-alias-label-primary)}
-      .dgc-fold svg{width:16px;height:16px}
-      .dgc-fold:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-      .dgc-card-collapsed{width:44px;height:44px;min-width:44px;max-width:44px;padding:0;gap:0}
-      .dgc-collapsed-trigger{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:grab;touch-action:none;user-select:none;border-radius:11px}
-      .dgc-collapsed-trigger:hover{background:rgba(128,136,150,.14)}.dgc-collapsed-trigger:active{cursor:grabbing}
-      .dgc-collapsed-trigger svg{width:22px;height:22px}
-      .dgc-collapsed-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-4px}
-      .dgc-card-no-repo{width:max-content;min-width:0;max-width:216px;padding:10px 12px}
       .dgc-no-repo{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--dsw-alias-label-primary)}
-      .dgc-git-cross{position:absolute;top:5px;right:5px;width:14px;height:14px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:#ef4444;pointer-events:none}
-      .dgc-git-cross svg{width:12px;height:12px;stroke-width:2.8}
       /* DSH expresses the resolved theme on body, not [data-theme] or the OS media query. */
-      body[data-ds-dark-theme] .dgc-card{background:#2b3038;border-color:#48505b;box-shadow:0 12px 32px rgba(0,0,0,.48),0 2px 8px rgba(0,0,0,.23)}
-      body[data-ds-dark-theme] .dgc-card .dgc-repository-divider{border-top-color:#596271}
-      body[data-ds-dark-theme] .dgc-root{color:#f4f6f9}
+      body[data-ds-dark-theme] .dgc-repository-divider{border-top-color:#596271}
       body[data-ds-dark-theme] .dgc-primary{background:#101216;color:#f5f7fa;border-color:#414852}
       body[data-ds-dark-theme] .dgc-primary:hover:not(:disabled){background:#191d24;border-color:#66707e}
       body[data-ds-dark-theme] .dgc-secondary{background:#383e47;color:#f3f5f8;border-color:#4c5560}
@@ -328,10 +301,6 @@ const CSS = `
       .dgc-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
       .dgc-tab-panel{display:flex;flex-direction:column;gap:13px;min-width:0}
       body[data-ds-dark-theme] .dgc-tab[aria-selected="true"]{background:#383e47;border-color:#596271;color:#f3f5f8}
-      .dgc-plugin-config{width:100%;max-width:100%;box-sizing:border-box;padding:8px 0 14px;display:flex;flex-direction:column;gap:10px}
-      .dgc-reset-position{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:34px;width:max-content;max-width:100%;padding:7px 14px;font:inherit;cursor:pointer;border-radius:7px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
-      .dgc-reset-position:hover{background:var(--dsw-alias-bg-layer-2)}
-      .dgc-reset-position:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
       .dgc-countdown-color{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px}
       .dgc-countdown-color input{width:42px;height:30px;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-base);cursor:pointer}
       .dgc-countdown-color input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
@@ -339,7 +308,7 @@ const CSS = `
       .dgc-result-head{font:600 10.5px/1.4 ui-monospace,Menlo,monospace;letter-spacing:-.15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .dgc-result-subject{font:12px/1.4 var(--dsh-font-family-text,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .dgc-result-subject-wrap{white-space:normal;overflow:visible;text-overflow:clip}
-      .dgc-result-metrics{font:10.5px/1.5 ui-monospace,Menlo,monospace;white-space:nowrap;width:max-content;max-width:none;overflow:visible;text-overflow:clip}
+      .dgc-result-metrics{font:10.5px/1.5 ui-monospace,Menlo,monospace;white-space:normal;overflow-wrap:anywhere}
       .dgc-countdown-track{width:100%;height:3px;overflow:hidden;border-radius:99px;background:rgba(128,136,150,.18);margin-top:3px}
       .dgc-countdown-fill{width:100%;height:100%;background-color:#f59e0b;transform-origin:left center;animation:dgc-countdown 10s linear forwards}
       @keyframes dgc-countdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
@@ -493,24 +462,7 @@ const speedText = (value: number | null | undefined) =>
 function tokenLine(llm: GitCommitLlmMetrics | null) {
   return `↓ ${countText(llm?.inputTokens)} ↑ ${countText(llm?.outputTokens)} | ${secondsText(llm?.latencyMs)}s · ${speedText(llm?.outputSpeedTps)}t/s`
 }
-const workspace = {
-  cwd: '',
-  listeners: new Set<Stop>(),
-  getSnapshot() {
-    return workspace.cwd
-  },
-  subscribe(fn: Stop) {
-    workspace.listeners.add(fn)
-    return () => workspace.listeners.delete(fn)
-  },
-  set(cwd: string) {
-    if (cwd !== workspace.cwd) {
-      workspace.cwd = cwd
-      workspace.listeners.forEach((fn) => fn())
-    }
-  },
-}
-// The setting is Host-owned, but the two Client panels share its current value.
+// The setting is Host-owned, but the section and settings page share its current value.
 const visibility = {
   value: {
     hide: false,
@@ -553,111 +505,6 @@ const visibility = {
       for (const fn of visibility.listeners) fn()
     }
   },
-}
-/** The default is lower-right anchored. Explicit moves are top/right anchored. */
-const DEFAULT_POSITION: Position = Object.freeze({
-  right: 24,
-  bottom: 98,
-  top: null,
-})
-const POSITION_MARGIN = 6
-const isUsablePosition = (
-  pos: unknown,
-): pos is { right: number; top: number } =>
-  pos !== null &&
-  typeof pos === 'object' &&
-  'right' in pos &&
-  'top' in pos &&
-  typeof pos.right === 'number' &&
-  typeof pos.top === 'number' &&
-  Number.isFinite(pos.right) &&
-  pos.right >= 0 &&
-  Number.isFinite(pos.top) &&
-  pos.top >= 0
-const samePosition = (a: Position, b: Position) =>
-  a.right === b.right && a.top === b.top
-/**
- * Shared between settings and overlay; one global saved position per Desktop profile.
- * A late settings response must never undo a local drag or reset.
- */
-const floatingPosition = {
-  value: DEFAULT_POSITION,
-  loaded: false,
-  localEdit: false,
-  listeners: new Set<Stop>(),
-  saveQueue: Promise.resolve() as Promise<unknown>,
-  subscribe(fn: Stop) {
-    floatingPosition.listeners.add(fn)
-    return () => floatingPosition.listeners.delete(fn)
-  },
-  getSnapshot() {
-    return floatingPosition.value
-  },
-  set(next: Position) {
-    floatingPosition.localEdit = true
-    if (!samePosition(floatingPosition.value, next)) {
-      floatingPosition.value = next
-      for (const fn of floatingPosition.listeners) fn()
-    }
-  },
-  hydrate(saved: unknown) {
-    if (floatingPosition.loaded) return
-    floatingPosition.loaded = true
-    if (floatingPosition.localEdit) return
-    const next = isUsablePosition(saved)
-      ? { right: saved.right, top: saved.top }
-      : DEFAULT_POSITION
-    if (!samePosition(floatingPosition.value, next)) {
-      floatingPosition.value = next
-      for (const fn of floatingPosition.listeners) fn()
-    }
-  },
-}
-const bounded = (number: number, min: number, max: number) =>
-  Math.max(min, Math.min(Math.max(min, max), number))
-/** Clamp to the visible intersection of the overlay's positioning container and viewport.
- * Use measured actual panel dimensions rather than arbitrary pixel limits.
- */
-function inBounds(position: Position, root: HTMLElement | null) {
-  if (
-    !root ||
-    !Number.isFinite(root.offsetWidth) ||
-    !Number.isFinite(root.offsetHeight)
-  )
-    return position
-  const parent = root.offsetParent ?? root.parentElement
-  const width = parent?.clientWidth ?? window.innerWidth
-  const height = parent?.clientHeight ?? window.innerHeight
-  if (!(width > 0 && height > 0)) return position
-  const rect = parent?.getBoundingClientRect?.() ?? { left: 0, top: 0 }
-  const viewW = Number.isFinite(window.innerWidth) ? window.innerWidth : width
-  const viewH = Number.isFinite(window.innerHeight)
-    ? window.innerHeight
-    : height
-  const visibleLeft = Math.max(0, -rect.left)
-  const visibleRight = Math.min(width, viewW - rect.left)
-  const visibleTop = Math.max(0, -rect.top)
-  const visibleBottom = Math.min(height, viewH - rect.top)
-  if (visibleRight <= visibleLeft || visibleBottom <= visibleTop)
-    return position
-  const left = bounded(
-    width - position.right - root.offsetWidth,
-    visibleLeft + POSITION_MARGIN,
-    visibleRight - root.offsetWidth - POSITION_MARGIN,
-  )
-  const top = bounded(
-    position.top == null ? root.offsetTop : position.top,
-    visibleTop + POSITION_MARGIN,
-    visibleBottom - root.offsetHeight - POSITION_MARGIN,
-  )
-  const right = width - left - root.offsetWidth
-  if (
-    position.top == null &&
-    Math.abs(right - position.right) < 0.5 &&
-    Math.abs(top - root.offsetTop) < 0.5
-  )
-    return position
-  return { right, top }
 }
 function failureText(
   result: { error?: string | { message: string } },
@@ -717,24 +564,6 @@ function apply(ctx: ClientContext) {
   const workspaceUpdates = new Set<(update: WorkspaceUpdate) => void>()
   const publishWorkspaceUpdate = (update: WorkspaceUpdate) => {
     for (const listener of workspaceUpdates) listener(update)
-  }
-  /** Serialize position saves from dragging, resize correction, and the reset button. */
-  const persistPosition = (
-    position: Position,
-    cwd: string | undefined,
-    onError: (error: TextError) => void = () => {},
-  ) => {
-    const value =
-      position.top == null ? null : { right: position.right, top: position.top }
-    floatingPosition.saveQueue = floatingPosition.saveQueue
-      .catch(() => {})
-      .then(() =>
-        rpc('saveSettings', { cwd, patch: { floatingPosition: value } }),
-      )
-      .catch((error) => {
-        onError({ key: 'positionFailed', reason: errorMessage(error) })
-      })
-    return floatingPosition.saveQueue
   }
   ctx.effect(() => {
     const tag = document.createElement('style')
@@ -1077,10 +906,10 @@ function apply(ctx: ClientContext) {
     title: t('commitSettings'), 'aria-label': t('commitSettings'), onClick,
   }, actionIcon('settings'))
 
-  // Mark inline text, not its layout box: the empty space beside a label can still drag.
+  // Mark inline text so labels stay selectable without affecting layout boxes.
   const panelText = (text: string, className?: string) => h('span', { className, 'data-dgc-panel-text': '' }, text)
 
-  function repositoryContent(model: RepositoryModel, floatingPreference: typeof visibility.value, {
+  function repositoryContent(model: RepositoryModel, preference: typeof visibility.value, {
     openSettings, blockCommit = false,
   }: { openSettings?: () => void; blockCommit?: boolean } = {}) {
     const { problem, notice, feedback, pushFeedback, mergeFeedback, pushReady, working, actionWorking, hasChanges, onCommit, onFollowUp } = model
@@ -1132,7 +961,7 @@ function apply(ctx: ClientContext) {
             h('div', {
               className: 'dgc-countdown-fill',
               style: {
-                backgroundColor: floatingPreference.countdownColor,
+                backgroundColor: preference.countdownColor,
                 animationPlayState: entry.paused ? 'paused' : 'running',
               },
             }),
@@ -1258,7 +1087,7 @@ function apply(ctx: ClientContext) {
                 { className: 'dgc-result-subject', title: feedback.subject },
                 panelText(feedback.subject),
               ),
-              floatingPreference.showTokenDetails
+              preference.showTokenDetails
                 ? h(
                     'div',
                     {
@@ -1280,7 +1109,7 @@ function apply(ctx: ClientContext) {
                 h('div', {
                   className: 'dgc-countdown-fill',
                   style: {
-                    backgroundColor: floatingPreference.countdownColor,
+                    backgroundColor: preference.countdownColor,
                     // Keep the same CSS animation timeline across repeated hover
                     // transitions. Rewriting negative animationDelay while the
                     // animation runs can jump it to its already-finished frame.
@@ -1299,9 +1128,9 @@ function apply(ctx: ClientContext) {
     ]
   }
 
-  function ChildRepository({ entry, label, workspaceCwd, sessionId, registry, feedbackHovered, floatingPreference, statusPolicy }: {
+  function ChildRepository({ entry, label, workspaceCwd, sessionId, registry, feedbackHovered, preference, statusPolicy }: {
     entry: GitRepositoryEntry; label: string; workspaceCwd: string; sessionId: string; registry: RepositoryRegistry;
-    feedbackHovered: React.MutableRefObject<boolean>; floatingPreference: typeof visibility.value; statusPolicy?: string
+    feedbackHovered: React.MutableRefObject<boolean>; preference: typeof visibility.value; statusPolicy?: string
   }) {
     const repository = useRepository(entry.root, sessionId, workspaceCwd, feedbackHovered, workspaceCwd, statusPolicy)
     const latest = React.useRef(repository)
@@ -1318,12 +1147,15 @@ function apply(ctx: ClientContext) {
         h('div', { className: 'dgc-repository-name', title: entry.relativePath }, panelText(label)),
         h('div', { className: 'dgc-branch', title: repository.data?.isRepository ? repository.data.branch : undefined },
           panelText(repository.data?.isRepository ? repository.data.branch : t(repository.problem ? 'statusUnavailable' : 'loading'))),
-        ...repositoryContent(repository, floatingPreference),
+        ...repositoryContent(repository, preference),
       ),
     )
   }
 
-  function CommitPill(props: {
+  function CommitSection(props: {
+    sessionId?: string
+    presentation?: 'docked' | 'overlay'
+    dismissOverlay?: () => void
     useSessions: <T>(
       fn: (snapshot: {
         byId: Record<
@@ -1338,11 +1170,7 @@ function apply(ctx: ClientContext) {
     ) => T
   }) {
     React.useSyncExternalStore(subscribeLocale, localeSnapshot, localeSnapshot)
-    const sessionId = React.useSyncExternalStore(
-      ctx.sidebarRight.mounted.subscribe,
-      ctx.sidebarRight.mounted.getSnapshot,
-      ctx.sidebarRight.mounted.getSnapshot,
-    )
+    const sessionId = props.sessionId
     // The live workingDirectory projection carries worktree entries (the chat
     // "new worktree" flow and the create_worktree tool) while the row's cwd
     // keeps DSH's immutable original project directory. Prefer the projection,
@@ -1355,7 +1183,7 @@ function apply(ctx: ClientContext) {
         ? projected
         : row?.cwd
     })
-    const floatingPreference = React.useSyncExternalStore(
+    const preference = React.useSyncExternalStore(
       visibility.subscribe,
       visibility.getSnapshot,
       visibility.getSnapshot,
@@ -1384,7 +1212,7 @@ function apply(ctx: ClientContext) {
     const data = main.data?.isRepository ? main.data : null
     const hasMain = group ? group.root !== null : !!data
     const isNonGit = !children.length && (group ? !hasMain : main.data?.isRepository === false)
-    const hiddenNonGit = isNonGit && (!floatingPreference.ready || floatingPreference.hide)
+    const hiddenNonGit = isNonGit && (!preference.ready || preference.hide)
     const { feedback, pushFeedback, mergeFeedback } = main
     React.useEffect(() => {
       if (!cwd) return
@@ -1500,26 +1328,6 @@ function apply(ctx: ClientContext) {
         if (mounted.current && view.current === epoch) setBatch(null)
       }
     }
-    const [collapsed, setCollapsed] = React.useState(false)
-    const position = React.useSyncExternalStore(
-      floatingPosition.subscribe,
-      floatingPosition.getSnapshot,
-      floatingPosition.getSnapshot,
-    )
-    const rootRef = React.useRef<HTMLDivElement>(null)
-    const drag = React.useRef<{
-      id: number
-      x: number
-      y: number
-      right: number
-      top: number
-      moved: boolean
-      root: HTMLElement | null
-    } | null>(null)
-    const suppressClick = React.useRef(false)
-    React.useEffect(() => {
-      workspace.set(typeof cwd === 'string' ? cwd : '')
-    }, [cwd])
     React.useEffect(() => {
       if (!cwd) return
       let valid = true
@@ -1527,7 +1335,6 @@ function apply(ctx: ClientContext) {
       void rpc('settings', { cwd }).then(
         (settings) => {
           if (valid) {
-            floatingPosition.hydrate(settings.floatingPosition)
             if (visibility.version === revision) visibility.set(settings)
           }
         },
@@ -1540,198 +1347,57 @@ function apply(ctx: ClientContext) {
         valid = false
       }
     }, [cwd])
-    // Watch both the pane and the panel: window resizing, folding, or a new
-    // commit feedback line may reduce available space or increase card height.
-    React.useEffect(() => {
-      const root = rootRef.current
-      if (
-        !root ||
-        !sessionId ||
-        !cwd ||
-        hiddenNonGit ||
-        !floatingPosition.loaded
-      )
-        return
-      const check = () => {
-        if (drag.current) return
-        const checked = inBounds(floatingPosition.value, root)
-        if (!samePosition(checked, floatingPosition.value)) {
-          floatingPosition.set(checked)
-          void persistPosition(checked, cwd, setNotice)
-        }
-      }
-      check()
-      const ResizeObserverClass = window.ResizeObserver
-      const observer =
-        typeof ResizeObserverClass === 'function'
-          ? new ResizeObserverClass(check)
-          : null
-      if (observer) {
-        observer.observe(root)
-        if (root.offsetParent) observer.observe(root.offsetParent)
-      }
-      window.addEventListener?.('resize', check)
-      return () => {
-        observer?.disconnect()
-        window.removeEventListener?.('resize', check)
-      }
-    }, [
-      cwd,
-      sessionId,
-      collapsed,
-      hiddenNonGit,
-      !!feedback,
-      !!pushFeedback.value,
-      !!mergeFeedback.value,
-      floatingPosition.loaded,
-      position.top == null,
-    ])
     if (!sessionId || !cwd) return null
-    const location = {
-      right: position.right,
-      ...(position.top == null
-        ? { bottom: position.bottom }
-        : { top: position.top }),
-    }
     // Do not flash a non-Git warning before persisted global visibility is known.
     if (hiddenNonGit) return null
-    // The first collapse turns bottom-right placement into top-right placement.
-    // Both compact and expanded cards thereafter share exactly the same top/right.
-    const pinUpperRight = (event: React.MouseEvent<HTMLElement>) => {
-      if (floatingPosition.value.top != null) return
-      const root = event.currentTarget.closest<HTMLElement>('.dgc-root')
-      if (root && Number.isFinite(root.offsetTop)) {
-        const next = inBounds(
-          { right: floatingPosition.value.right, top: root.offsetTop },
-          root,
-        )
-        floatingPosition.set(next)
-        void persistPosition(next, cwd, setNotice)
-      }
-    }
-    const onDragStart = (event: React.PointerEvent<HTMLElement>) => {
-      if (event.button !== 0 || !event.isPrimary) return
-      if (!collapsed) {
-        const target = event.target as Element
-        if (target.closest('button, a, input, label, select, textarea, [contenteditable], [data-dgc-panel-text]')) return
-        // A blank-area drag should not start a native text selection.
-        event.preventDefault()
-      }
-      const root = event.currentTarget.closest<HTMLElement>('.dgc-root')
-      const top = floatingPosition.value.top ?? root?.offsetTop ?? 0
-      drag.current = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        right: floatingPosition.value.right,
-        top,
-        moved: false,
-        root,
-      }
-      suppressClick.current = false
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId)
-      } catch {}
-    }
-    const onDragMove = (event: React.PointerEvent<HTMLElement>) => {
-      const d = drag.current
-      if (!d || d.id !== event.pointerId) return
-      const dx = event.clientX - d.x,
-        dy = event.clientY - d.y
-      if (!d.moved && dx * dx + dy * dy < 16) return
-      d.moved = true
-      floatingPosition.set(
-        inBounds({ right: d.right - dx, top: d.top + dy }, d.root),
-      )
-    }
-    const onDragEnd = (event: React.PointerEvent<HTMLElement>) => {
-      if (drag.current?.id !== event.pointerId) return
-      if (drag.current.moved) {
-        if (collapsed) suppressClick.current = true
-        void persistPosition(floatingPosition.value, cwd, setNotice)
-      }
-      drag.current = null
-      try {
-        event.currentTarget.releasePointerCapture(event.pointerId)
-      } catch {}
-    }
-    const onDragCancel = (event: React.PointerEvent<HTMLElement>) => {
-      if (drag.current?.id !== event.pointerId) return
-      if (drag.current.moved)
-        void persistPosition(floatingPosition.value, cwd, setNotice)
-      drag.current = null
-      suppressClick.current = false
-    }
-    const dragHandlers = {
-      onPointerDown: onDragStart,
-      onPointerMove: onDragMove,
-      onPointerUp: onDragEnd,
-      onPointerCancel: onDragCancel,
-      onLostPointerCapture: onDragCancel,
-    }
-    const fold = (event: React.MouseEvent<HTMLElement>) => {
-      resumeFeedback()
-      pinUpperRight(event)
-      setCollapsed(true)
-    }
-    const compact = collapsed ? h('button', {
-      type: 'button', className: 'dgc-collapsed-trigger', title: t('gitCommit'), 'aria-label': t('gitCommit'), ...dragHandlers,
-      onClick: () => {
-        if (suppressClick.current) { suppressClick.current = false; return }
-        setCollapsed(false)
-      },
-    }, actionIcon('git'), isNonGit ? h('span', { className: 'dgc-git-cross', 'aria-hidden': true }, actionIcon('cross')) : null) : null
     const openSettings = () => {
-      try { ctx.sidebarRight.openTab(TAB_KIND) }
+      try {
+        ctx.sidebarRight.openTab(TAB_KIND)
+        props.dismissOverlay?.()
+      }
       catch (error) { setNotice(errorMessage(error)) }
     }
-    const foldButton = h('button', {
-      type: 'button', className: 'dgc-fold', title: t('collapse'),
-      'aria-label': t('collapse'), onClick: fold,
-    }, actionIcon('collapse'))
     const nameCounts = new Map<string, number>()
     for (const { name } of children) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
     const divider = () => h('hr', { className: 'dgc-repository-divider' })
     const branchTitle = data?.branch ?? t(main.problem ? 'statusUnavailable' : 'loading')
-    return h('div', { className: 'dgc-root', style: location, ref: rootRef },
-      h('div', {
-        className: 'dgc-card' + (collapsed ? ' dgc-card-collapsed' : isNonGit ? ' dgc-card-no-repo' : children.length ? ' dgc-card-multi' : ''),
-        ...(collapsed ? {} : { ...dragHandlers, onMouseEnter: pauseFeedback, onMouseLeave: resumeFeedback }),
-        ...(isNonGit && !collapsed ? { role: 'status' } : {}),
-      },
-      compact,
-      !collapsed && children.length > 0 ? h('div', { className: 'dgc-batch-bar' },
+    return h('div', {
+      className: 'dgc-panel',
+      'data-dgc-presentation': props.presentation ?? 'docked',
+      onMouseEnter: pauseFeedback,
+      onMouseLeave: resumeFeedback,
+      ...(isNonGit ? { role: 'status' } : {}),
+    },
+      children.length > 0 ? h('div', { className: 'dgc-batch-bar' },
         h('div', { className: 'dgc-line' },
           h('button', {
             type: 'button', className: 'dgc-button dgc-icon-button dgc-primary dgc-batch',
             disabled: batch === view.current, 'aria-label': t('commitAll'), title: t('commitAll'), onClick: commitAll,
           }, actionIcon(batch === view.current ? 'loading' : 'commit'), t('commitAll')),
           settingsButton(openSettings),
-          hasMain ? null : foldButton,
         ),
         hasMain ? divider() : null,
       ) : null,
-      !collapsed && (hasMain || !children.length)
+      hasMain || !children.length
         ? isNonGit
           ? h('div', { className: 'dgc-line' },
             h('span', { className: 'dgc-no-repo' }, panelText(t('notRepository'))),
-            settingsButton(openSettings), foldButton,
+            settingsButton(openSettings),
           )
           : h('div', { className: 'dgc-repository' },
-            h('div', { className: 'dgc-line' }, h('span', { className: 'dgc-branch', title: branchTitle }, panelText(branchTitle)), foldButton),
-            ...repositoryContent(main, floatingPreference, { openSettings: children.length ? undefined : openSettings, blockCommit: !group }),
+            h('div', { className: 'dgc-line' }, h('span', { className: 'dgc-branch', title: branchTitle }, panelText(branchTitle))),
+            ...repositoryContent(main, preference, { openSettings: children.length ? undefined : openSettings, blockCommit: !group }),
           )
         : null,
-      children.length && workspaceCwd ? h('div', { className: 'dgc-repository-list', hidden: collapsed },
+      children.length && workspaceCwd ? h('div', { className: 'dgc-repository-list' },
         ...children.map((entry) => h(ChildRepository, {
           key: entry.root, entry, label: nameCounts.get(entry.name) === 1 ? entry.name : entry.relativePath,
-          workspaceCwd, sessionId, registry: view.current.registry, feedbackHovered, floatingPreference, statusPolicy,
+          workspaceCwd, sessionId, registry: view.current.registry, feedbackHovered, preference, statusPolicy,
         })),
       ) : null,
-      !collapsed && (groupError || windowNotice) ? h('div', { className: 'dgc-notice dgc-error', role: 'alert' },
+      groupError || windowNotice ? h('div', { className: 'dgc-notice dgc-error', role: 'alert' },
         panelText(groupError ? errorText(groupError) : errorText(windowNotice)),
       ) : null,
-      ),
     )
   }
 
@@ -1779,13 +1445,28 @@ function apply(ctx: ClientContext) {
     )
   }
 
-  function CommitSettings() {
+  function CommitSettings(props: {
+    sessionId?: string
+    useSessions: <T>(
+      fn: (snapshot: {
+        byId: Record<
+          string,
+          {
+            cwd?: string
+            projectionValues?: { workingDirectory?: string | null }
+          }
+        >
+      }) => T,
+    ) => T
+  }) {
     React.useSyncExternalStore(subscribeLocale, localeSnapshot, localeSnapshot)
-    const cwd = React.useSyncExternalStore(
-      workspace.subscribe,
-      workspace.getSnapshot,
-      workspace.getSnapshot,
-    )
+    const cwd = props.useSessions((s) => {
+      const row = props.sessionId ? s.byId[props.sessionId] : undefined
+      const projected = row?.projectionValues?.workingDirectory
+      return typeof projected === 'string' && projected.trim()
+        ? projected
+        : row?.cwd
+    })
     const [form, setForm] = React.useState<GitCommitSettings | null>(null)
     const [activeTab, setActiveTab] = React.useState('repository')
     const [models, setModels] = React.useState<Catalog['models']>([])
@@ -1813,7 +1494,6 @@ function apply(ctx: ClientContext) {
           if (active) {
             setForm(value)
             visibility.set(value)
-            floatingPosition.hydrate(value.floatingPosition)
           }
         },
         (error) => {
@@ -1869,7 +1549,7 @@ function apply(ctx: ClientContext) {
         async (patch) => {
           const value = await rpc('saveSettings', { cwd, patch })
           const rescan = Object.hasOwn(patch, 'ignoredSubrepositoryDirs')
-          if (rescan || Object.hasOwn(patch, 'includeSubrepositories') || Object.hasOwn(patch, 'subrepositorySelection'))
+          if (cwd && (rescan || Object.hasOwn(patch, 'includeSubrepositories') || Object.hasOwn(patch, 'subrepositorySelection')))
             publishWorkspaceUpdate({ cwd, selection: value, rescan })
           if (active && rescan) rescanPreview((revision) => revision + 1)
           return value
@@ -2302,55 +1982,6 @@ function apply(ctx: ClientContext) {
     )
   }
 
-  // This slot belongs to DSH's Plugins -> bundle detail page, not the
-  // session's right sidebar. The key MUST equal package.json.name.
-  function CommitBundleConfig(props: { view?: string }) {
-    React.useSyncExternalStore(subscribeLocale, localeSnapshot, localeSnapshot)
-    const [error, setError] = React.useState<TextError | null>(null)
-    if (props?.view === 'summary') return null
-    return h(
-      'div',
-      { className: 'dgc-plugin-config' },
-      h(
-        'button',
-        {
-          type: 'button',
-          className: 'dgc-reset-position',
-          'aria-label': t('resetPosition'),
-          title: t('resetPosition'),
-          onClick: () => {
-            floatingPosition.set(DEFAULT_POSITION)
-            setError(null)
-            void persistPosition(DEFAULT_POSITION, undefined, setError)
-          },
-        },
-        t('resetPosition'),
-      ),
-      error
-        ? h(
-            'div',
-            { className: 'dgc-notice dgc-save-error', role: 'alert' },
-            errorText(error),
-          )
-        : null,
-    )
-  }
-
-  ctx.effect(
-    () =>
-      ctx.slots.inject('plugins.bundle.config', () =>
-        ctx.slots.register(
-          {
-            name: 'plugins.bundle.config',
-            key: '@ibobbyts/dsh-git-commit',
-            label: () => t('gitCommit'),
-            inject: () => ({}),
-          },
-          CommitBundleConfig,
-        ),
-      ),
-    'dsh-git-commit: plugin page',
-  )
   ctx.effect(
     () =>
       ctx.sidebarRightTabs.register({
@@ -2373,18 +2004,18 @@ function apply(ctx: ClientContext) {
   )
   ctx.effect(
     () =>
-      ctx.slots.inject('shell.overlay', () =>
+      ctx.slots.inject('conversation.session.panel.section', () =>
         ctx.slots.register(
           {
-            name: 'shell.overlay',
-            id: 'dsh-git-commit',
-            order: 45,
-            label: t('gitCommit'),
+            name: 'conversation.session.panel.section',
+            id: 'git-commit',
+            order: 50,
+            label: () => t('gitCommit'),
           },
-          CommitPill,
+          CommitSection,
         ),
       ),
-    'dsh-git-commit: floating pill',
+    'dsh-git-commit: session panel section',
   )
 }
 export const inject = [

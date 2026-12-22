@@ -110,10 +110,6 @@ export declare class GitCommitService {
         autoHideNonGit: boolean;
         showTokenDetails: boolean;
         countdownColor: string;
-        floatingPosition: {
-            right: number;
-            top: number;
-        } | null;
         includeSubrepositories: boolean;
         retryCount: number;
         modelConcurrency: Record<string, number>;
@@ -137,10 +133,6 @@ export declare class GitCommitService {
         autoHideNonGit: boolean;
         showTokenDetails: boolean;
         countdownColor: string;
-        floatingPosition: {
-            right: number;
-            top: number;
-        } | null;
         includeSubrepositories: boolean;
         retryCount: number;
         modelConcurrency: Record<string, number>;

@@ -69,13 +69,13 @@ function readVirtualDom(node, predicate, found = []) {
 }
 
 /** Minimal hook scheduler runs the published browser bundle (including effects). */
-function clientHarness({ initial = 'one', failSave = false, initialHide = false, initialShowTokens = false, initialColor = '#f59e0b', branchName = 'main', defaultBranch = 'main', actionResults = {}, initialPosition = null, simulateDom = false, initialGlobalModel = null, initialRepositoryModel = null, dshDefaultModel = null, fakeNow = null, initialLocale = 'en', subrepositories = {}, includeSubrepositories = {}, commitResult = null, statusResponse = null, legacyStatus = false, workspaceResponse = null, catalogModels = [{provider:'mock',model:'m',providerName:'Mock',name:'M'}, {provider:'mock',model:'alt',providerName:'Mock',name:'Alt'}] } = {}) {
+function clientHarness({ initial = 'one', failSave = false, initialHide = false, initialShowTokens = false, initialColor = '#f59e0b', branchName = 'main', defaultBranch = 'main', actionResults = {}, initialGlobalModel = null, initialRepositoryModel = null, dshDefaultModel = null, fakeNow = null, initialLocale = 'en', subrepositories = {}, includeSubrepositories = {}, commitResult = null, statusResponse = null, legacyStatus = false, workspaceResponse = null, catalogModels = [{provider:'mock',model:'m',providerName:'Mock',name:'M'}, {provider:'mock',model:'alt',providerName:'Mock',name:'Alt'}] } = {}) {
   const sessions = { ids: ['one', 'two'], byId: {
     one: { id: 'one', cwd: '/example/repo-one' },
     two: { id: 'two', cwd: '/example/plain-directory' },
   }};
   const selected = { value: initial, subscribe: () => () => {}, getSnapshot() { return selected.value; } };
-  const saved = { globalInstruction: 'Global', model: initialGlobalModel, autoHideNonGit: initialHide, showTokenDetails: initialShowTokens, countdownColor: initialColor, floatingPosition:initialPosition };
+  const saved = { globalInstruction: 'Global', model: initialGlobalModel, autoHideNonGit: initialHide, showTokenDetails: initialShowTokens, countdownColor: initialColor };
   const repoConfig = { repositoryInstruction: 'Repository', inheritGlobal: true, repositoryModel: initialRepositoryModel };
   const calls = [];
   const includes = { ...includeSubrepositories };
@@ -243,9 +243,18 @@ function clientHarness({ initial = 'one', failSave = false, initialHide = false,
   function mount(slot) {
     const component=definitions.get(slot);
     assert.equal(typeof component,'function',slot);
-    return {component,hooks:[],index:0,pending:[],children:new Map()};
+    return {slot,component,hooks:[],index:0,pending:[],children:new Map(),dismissed:0};
   }
-  function render(scope,props={useSessions:selector=>selector(sessions)}) {
+  function render(scope,props={}) {
+    const defaults = { useSessions: selector => selector(sessions) };
+    if (scope.slot === 'conversation.session.panel.section') {
+      defaults.sessionId = selected.value ?? undefined;
+      defaults.presentation = scope.presentation ?? 'docked';
+      defaults.dismissOverlay = () => { scope.dismissed += 1; };
+    } else if (scope.slot === 'sidebar.right.pane.tab') {
+      defaults.sessionId = selected.value ?? undefined;
+    }
+    props = { ...defaults, ...props };
     scope.index=0;scope.pending=[];activeScope=scope;
     const tree=scope.component(props);
     activeScope=undefined;
@@ -265,17 +274,6 @@ function clientHarness({ initial = 'one', failSave = false, initialHide = false,
     const dom=expand(tree, '');
     for (const [key, child] of scope.children) if (!seen.has(key)) {
       unmount(child); scope.children.delete(key);
-    }
-    if(simulateDom) {
-      const root=readVirtualDom(dom,n=>n.props?.className==='dgc-root')[0];
-      if(root?.props?.ref) {
-        const collapsed=readVirtualDom(dom,n=>n.props?.className?.includes('dgc-card-collapsed')).length>0;
-        const nonGit=readVirtualDom(dom,n=>n.props?.className?.includes('dgc-card-no-repo')).length>0;
-        const width=collapsed?44:nonGit?200:180;
-        const height=collapsed?44:nonGit?46:120;
-        root.props.ref.current={offsetParent:container,offsetWidth:width,offsetHeight:height,
-          offsetTop:root.props.style.top??container.clientHeight-root.props.style.bottom-height};
-      }
     }
     for(const {idx,callback} of scope.pending){
       scope.hooks[idx].cleanup?.();
@@ -309,9 +307,9 @@ const switchTab = (render,scope,name) => {
 const namedSelect = (dom,name) => readVirtualDom(dom,node=>node.type==='select' && node.props['aria-label']===name)[0];
 
 
-test('the floating panel and settings follow the DSH language live', async()=>{
+test('the Session panel section and settings follow the DSH language live', async()=>{
   const t=clientHarness();
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();t.render(pill);
   const tab=t.mount('sidebar.right.pane.tab');
   t.render(tab);await t.settle();
@@ -319,38 +317,38 @@ test('the floating panel and settings follow the DSH language live', async()=>{
   assert.equal(readVirtualDom(t.render(tab),matchButton('Repository')).length,1);
   t.locale.setLocale('zh');
   assert.equal(t.tabTypes.get('gitCommitSettings').title(),'Git 提交设置');
-  let floating=t.render(pill);
-  assert.equal(readVirtualDom(floating,matchButton('提交设置')).length,1);
-  assert.equal(readVirtualDom(floating,matchButton('暂存并提交所有更改')).length,1);
-  assert.equal(readVirtualDom(floating,matchButton('折叠 Git 提交浮窗')).length,1);
+  assert.equal(t.slotEntries.get('conversation.session.panel.section').label(),'Git 提交');
+  let section=t.render(pill);
+  assert.equal(readVirtualDom(section,matchButton('提交设置')).length,1);
+  assert.equal(readVirtualDom(section,matchButton('暂存并提交所有更改')).length,1);
+  assert.equal(readVirtualDom(section,matchButton('折叠 Git 提交浮窗')).length,0);
   let page=t.render(tab);
   assert.equal(readVirtualDom(page,matchButton('仓库')).length,1);
   assert.match(textOf(page),/继承全局设置 \(Mock \/ M\)/);
   assert.match(textOf(page),/仓库提交指令/);
   page=switchTab(t.render,tab,'全局');
   assert.match(textOf(page),/全局提交指令/);
-  assert.match(textOf(page),/在非 Git 项目中自动隐藏浮窗/);
+  assert.match(textOf(page),/在非 Git 项目中自动隐藏分栏/);
   assert.equal(readVirtualDom(page,matchButton('恢复浮窗默认位置')).length,0);
-  const detail=t.mount('plugins.bundle.config');
-  assert.equal(readVirtualDom(t.render(detail,{view:'page'}),
-    matchButton('恢复浮窗默认位置')).length,1);
-  await readVirtualDom(floating,matchButton('暂存并提交所有更改'))[0].props.onClick();
-  floating=t.render(pill);
-  assert.match(textOf(floating),/已提交 e9f98bd/);
-  assert.match(textOf(floating),/feat\(ui\): show a commit summary/);
+  await readVirtualDom(section,matchButton('暂存并提交所有更改'))[0].props.onClick();
+  section=t.render(pill);
+  assert.match(textOf(section),/已提交 e9f98bd/);
+  assert.match(textOf(section),/feat\(ui\): show a commit summary/);
   t.locale.setLocale('en');
   assert.equal(t.tabTypes.get('gitCommitSettings').title(),'Git commit settings');
+  assert.equal(t.slotEntries.get('conversation.session.panel.section').label(),'Git commit');
   assert.equal(readVirtualDom(t.render(pill),matchButton('Commit settings')).length,1);
   assert.match(textOf(t.render(pill)),/Committed e9f98bd/);
   assert.equal(readVirtualDom(t.render(tab),matchButton('Global')).length,1);
-  assert.equal(readVirtualDom(t.render(detail,{view:'page'}),
-    matchButton('Reset floating window position')).length,1);
-  t.unmount(detail);t.unmount(tab);t.unmount(pill);
+  readVirtualDom(t.render(pill),matchButton('Commit settings'))[0].props.onClick();
+  assert.deepEqual(t.opened,['gitCommitSettings']);
+  assert.equal(pill.dismissed,1,'opening settings closes a Session panel overlay');
+  t.unmount(tab);t.unmount(pill);
 });
 
 test('Simplified Chinese is DSH zh and unprovided languages fall back to English', async()=>{
   const t=clientHarness({initial:'two',initialLocale:'zh'});
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();
   assert.match(textOf(t.render(pill)),/当前目录不是 Git 仓库/);
   const tab=t.mount('sidebar.right.pane.tab');
@@ -363,11 +361,11 @@ test('Simplified Chinese is DSH zh and unprovided languages fall back to English
 });
 
 test('initial empty Session does not crash the global overlay; navigating to a repository activates it',async()=>{
-  // In DSH the root shell mounts before a Session is selected. Previously,
+  // A session-scoped slot can render before a Session is selected. Previously,
   // optional-chain undefined === cwd undefined was true and null.data threw,
-  // permanently retiring the shell.overlay entry for every later Session.
+  // permanently retiring the section registration for every later Session.
   const t=clientHarness({initial:null});
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   assert.doesNotThrow(()=>t.render(pill));
   assert.equal(t.render(pill),null,'without selected Session no panel should show');
   t.selected.value='one';
@@ -390,7 +388,7 @@ test('the panel follows a Session that entered a DSH worktree',async()=>{
   // the row cwd keeps the immutable original project directory; status and
   // change-token requests must target the worktree, never the source checkout.
   const t=clientHarness();
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();t.render(pill);
   const worktree='/example/repo-one/.agents/worktrees/topic';
   let seen=t.calls.length;
@@ -409,15 +407,23 @@ test('the panel follows a Session that entered a DSH worktree',async()=>{
   t.unmount(pill);
 });
 
-test('Client manifest, visible Git panel, collapse and reopen use icon-only controls',async()=>{
+test('Client manifest and Session section use icon-only controls and register no floating overlay',async()=>{
   const t=clientHarness();
   assert.equal(t.styleTags[0].dataset.dshGitCommit,'true');
-  assert.ok(t.styleTags[0].textContent.includes('body[data-ds-dark-theme] .dgc-card'));
+  assert.ok(t.styleTags[0].textContent.includes('body[data-ds-dark-theme] .dgc-primary'));
   assert.equal(t.tabTypes.get('gitCommitSettings').id,'dsh-git-commit/settings');
-  const p=t.mount('shell.overlay');
-  t.render(p);
-  await t.settle();
+  const registration=t.slotEntries.get('conversation.session.panel.section');
+  assert.deepEqual({name:registration.name,id:registration.id,order:registration.order},
+    {name:'conversation.session.panel.section',id:'git-commit',order:50});
+  assert.equal(registration.label(),'Git commit');
+  assert.equal(t.slotEntries.has('shell.overlay'),false,'floating overlay is no longer registered');
+  assert.equal(t.slotEntries.has('plugins.bundle.config'),false,'the floating position reset page is gone');
+  const p=t.mount('conversation.session.panel.section');
+  t.render(p);await t.settle();
   const expanded=t.render(p);
+  assert.equal(expanded.props.className,'dgc-panel');
+  assert.equal(expanded.props.style,undefined,'the official Session panel owns placement');
+  assert.equal(expanded.props['data-dgc-presentation'],'docked');
   assert.equal(readVirtualDom(expanded,n=>n.props?.className==='dgc-branch')[0].props.title,'main');
   const commit=readVirtualDom(expanded,matchButton('Stage and commit all changes'));
   assert.equal(commit.length,1);
@@ -425,31 +431,24 @@ test('Client manifest, visible Git panel, collapse and reopen use icon-only cont
   const settings=readVirtualDom(expanded,matchButton('Commit settings'));
   assert.equal(settings.length,1);
   assert.equal(settings[0].children[0].type,'svg');
+  assert.deepEqual(readVirtualDom(expanded,n=>n.type==='button').map(n=>n.props['aria-label']),
+    ['Stage and commit all changes','Commit settings']);
   settings[0].props.onClick();
   assert.deepEqual(t.opened,['gitCommitSettings']);
-  readVirtualDom(expanded,matchButton('Collapse Git commit'))[0].props.onClick({currentTarget:{closest:()=>({offsetTop:260})}});
-  const collapsed=t.render(p);
-  const git=readVirtualDom(collapsed,matchButton('Git commit'));
-  assert.equal(git.length,1);
-  assert.equal(git[0].props.title,'Git commit');
-  assert.equal(readVirtualDom(collapsed,n=>n.props?.className==='dgc-branch').length,0);
-  assert.equal(readVirtualDom(collapsed,n=>n.type==='button').length,1);
-  assert.equal(collapsed.props.style.top,260,'collapse must preserve upper-right corner');
-  assert.equal(collapsed.props.style.right,24);
-  assert.equal(git[0].children[0].type,'svg');
-  git[0].props.onClick();
-  assert.equal(readVirtualDom(t.render(p),matchButton('Collapse Git commit')).length,1);
+  assert.equal(p.dismissed,1,'settings closes the Session panel overlay');
+  const overlay=t.render(p,{presentation:'overlay'});
+  assert.equal(overlay.props['data-dgc-presentation'],'overlay');
   t.unmount(p);
 });
 
 test('Non-Git workspaces open the Global tab and allow global changes without showing repository fields',async()=>{
   const t=clientHarness({initial:'two'});
-  const p=t.mount('shell.overlay');
+  const p=t.mount('conversation.session.panel.section');
   t.render(p);await t.settle();
   const dom=t.render(p);
   assert.equal(readVirtualDom(dom,n=>n.props?.className==='dgc-no-repo').length,1);
   assert.match(textOf(dom),/Not a git repository/);
-  assert.deepEqual(readVirtualDom(dom,n=>n.type==='button').map(n=>n.props['aria-label']),['Commit settings','Collapse Git commit']);
+  assert.deepEqual(readVirtualDom(dom,n=>n.type==='button').map(n=>n.props['aria-label']),['Commit settings']);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   t.render(tab); // the repository-less effect selects Global
   const page=t.render(tab);
@@ -474,7 +473,7 @@ test('Non-Git workspaces open the Global tab and allow global changes without sh
 
 test('Repository and Global tabs show only scoped controls and serialize independent changes',async()=>{
   const t=clientHarness();
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();t.render(p);
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();t.render(p);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   const page=t.render(tab);
   const tabNodes=readVirtualDom(page,n=>n.type==='button'&&n.props.role==='tab');
@@ -498,14 +497,12 @@ test('Repository and Global tabs show only scoped controls and serialize indepen
   assert.ok(namedSelect(globalPage,'Global model'));
   assert.equal(readVirtualDom(globalPage,n=>n.type==='textarea').length,1);
   assert.equal(readVirtualDom(globalPage,n=>n.type==='input'&&n.props.type==='checkbox').length,2);
-  assert.equal(readVirtualDom(globalPage,matchButton('Reset floating window position')).length,0,
-    'position reset is no longer duplicated in sidebar settings');
   assert.doesNotMatch(textOf(globalPage),/Repository commit instruction|Inherit global instruction/);
   assert.deepEqual(JSON.parse(JSON.stringify(t.calls.filter(c=>c.method==='saveSettings').map(c=>c.payload.patch))),
     [{inheritGlobal:false},{repositoryInstruction:'New repo instruction'}]);
   t.unmount(tab);t.unmount(p);
   const failing=clientHarness({failSave:true});
-  const fp=failing.mount('shell.overlay');failing.render(fp);await failing.settle();failing.render(fp);
+  const fp=failing.mount('conversation.session.panel.section');failing.render(fp);await failing.settle();failing.render(fp);
   const ft=failing.mount('sidebar.right.pane.tab');failing.render(ft);await failing.settle();
   const textarea=readVirtualDom(failing.render(ft),n=>n.type==='textarea')[0];
   textarea.props.onChange({target:{value:'Failure'}});
@@ -516,7 +513,7 @@ test('Repository and Global tabs show only scoped controls and serialize indepen
 
 test('switching workspaces while Global tab is active does not dereference an unloaded settings form',async()=>{
   const t=clientHarness();
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();t.render(p);
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();t.render(p);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   switchTab(t.render,tab,'Global');
   t.selected.value='two';t.render(p);
@@ -532,7 +529,7 @@ test('switching workspaces while Global tab is active does not dereference an un
 });
 
 test('scope tabs support keyboard focus movement',async()=>{
-  const t=clientHarness();const p=t.mount('shell.overlay');t.render(p);await t.settle();t.render(p);
+  const t=clientHarness();const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();t.render(p);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   const repoButton=readVirtualDom(t.render(tab),matchButton('Repository'))[0];
   let prevented=false, focused=false;
@@ -550,7 +547,7 @@ test('scope tabs support keyboard focus movement',async()=>{
 test('repository selector inherits live global label with a stable value, and overrides only its own scope', async()=>{
   const t=clientHarness({initialGlobalModel:{provider:'mock',model:'m'},
     dshDefaultModel:{provider:'mock',model:'alt'}});
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();t.render(p);
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();t.render(p);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   let page=t.render(tab);
   let selector=namedSelect(page,'Repository model');
@@ -587,76 +584,20 @@ test('repository selector inherits live global label with a stable value, and ov
 
 test('repository inheritance label uses first catalog model if no DSH default is exposed',async()=>{
   const t=clientHarness();
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();t.render(p);
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();t.render(p);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   const page=t.render(tab);
   assert.match(textOf(namedSelect(page,'Repository model')),/Inherit Global \(Mock \/ M\)/);
   t.unmount(tab);t.unmount(p);
 });
 
-test('Collapsed Git button drags without expanding, and click preserves upper-right anchor', async () => {
-  const t=clientHarness();
-  const p=t.mount('shell.overlay');
-  t.render(p); await t.settle();
-  let expanded=t.render(p);
-  const fold=readVirtualDom(expanded,matchButton('Collapse Git commit'))[0];
-  fold.props.onClick({currentTarget:{closest:()=>({offsetTop:310})}});
-  let collapsed=t.render(p);
-  assert.equal(collapsed.props.style.top,310);
-  assert.equal(collapsed.props.style.right,24);
-  let icon=readVirtualDom(collapsed,matchButton('Git commit'))[0];
-  const root={offsetTop:310};
-  const currentTarget={closest:()=>root,setPointerCapture:()=>{},releasePointerCapture:()=>{}};
-  const down={button:0,isPrimary:true,pointerId:7,clientX:100,clientY:180,currentTarget};
-  icon.props.onPointerDown(down);
-  icon.props.onPointerMove({...down,clientX:80,clientY:207});
-  const moved=t.render(p);
-  assert.equal(moved.props.style.top,337);
-  assert.equal(moved.props.style.right,44);
-  icon.props.onPointerUp({...down,clientX:80,clientY:207});
-  icon.props.onClick();
-  assert.equal(readVirtualDom(t.render(p),matchButton('Git commit')).length,1,'release click after drag must not unfold');
-  // A subsequent normal click has <4px movement and does unfold.
-  collapsed=t.render(p);
-  icon=readVirtualDom(collapsed,matchButton('Git commit'))[0];
-  icon.props.onPointerDown({...down,clientX:140,clientY:205});
-  icon.props.onPointerMove({...down,clientX:141,clientY:206});
-  icon.props.onPointerUp({...down,clientX:141,clientY:206});
-  icon.props.onClick();
-  expanded=t.render(p);
-  assert.equal(readVirtualDom(expanded,matchButton('Collapse Git commit')).length,1);
-  assert.equal(expanded.props.style.top,337);
-  assert.equal(expanded.props.style.right,44);
-  // Repeated collapse after dragging does not jump down to the original bottom anchor.
-  readVirtualDom(expanded,matchButton('Collapse Git commit'))[0].props.onClick({currentTarget:{closest:()=>({offsetTop:337})}});
-  assert.equal(t.render(p).props.style.top,337);
-  t.unmount(p);
-});
-
-test('Non-Git panel folds to crossed Git icon, drags and respects automatic hide from settings', async () => {
+test('Non-Git section respects automatic hide from settings without floating controls', async () => {
   const t=clientHarness({initial:'two'});
-  const p=t.mount('shell.overlay');
+  const p=t.mount('conversation.session.panel.section');
   t.render(p);await t.settle();
-  let expanded=t.render(p);
-  assert.match(textOf(expanded),/Not a git repository/);
-  assert.deepEqual(readVirtualDom(expanded,n=>n.type==='button').map(n=>n.props['aria-label']),['Commit settings','Collapse Git commit']);
-  readVirtualDom(expanded,matchButton('Collapse Git commit'))[0].props.onClick({currentTarget:{closest:()=>({offsetTop:246})}});
-  let compact=t.render(p);
-  assert.equal(compact.props.style.top,246);
-  assert.equal(readVirtualDom(compact,n=>n.props?.className==='dgc-git-cross').length,1);
-  assert.equal(readVirtualDom(compact,matchButton('Git commit')).length,1);
-  const button=readVirtualDom(compact,matchButton('Git commit'))[0];
-  const currentTarget={closest:()=>({offsetTop:246,offsetWidth:44,offsetHeight:44,offsetParent:{clientWidth:800,clientHeight:600,getBoundingClientRect:()=>({left:0,top:0})}}),setPointerCapture(){},releasePointerCapture(){}};
-  const mouse={button:0,isPrimary:true,pointerId:8,clientX:180,clientY:260,currentTarget};
-  button.props.onPointerDown(mouse);
-  button.props.onPointerMove({...mouse,clientX:210,clientY:235});
-  button.props.onPointerUp({...mouse,clientX:210,clientY:235});
-  button.props.onClick();
-  compact=t.render(p);
-  assert.equal(compact.props.style.top,221);
-  assert.equal(compact.props.style.right,6,'right edge should remain within measured container');
-  assert.equal(readVirtualDom(compact,n=>n.props?.className==='dgc-git-cross').length,1);
-
+  const section=t.render(p);
+  assert.match(textOf(section),/Not a git repository/);
+  assert.deepEqual(readVirtualDom(section,n=>n.type==='button').map(n=>n.props['aria-label']),['Commit settings']);
   // The settings tab can remain open after navigating to a non-Git directory.
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   const page=switchTab(t.render,tab,'Global');
@@ -664,23 +605,20 @@ test('Non-Git panel folds to crossed Git icon, drags and respects automatic hide
   assert.equal(hide.length,2);
   assert.equal(hide[0].props.checked,false,'new setting defaults to disabled');
   hide[0].props.onChange({target:{checked:true}});
-  assert.equal(t.render(p),null,'Non-Git floating panel hides immediately');
+  assert.equal(t.render(p),null,'the section renders nothing so the official panel hides its title');
   await t.settle();
   assert.equal(t.saved.autoHideNonGit,true);
   const patches=t.calls.filter(c=>c.method==='saveSettings'&&'autoHideNonGit' in c.payload.patch).map(c=>c.payload.patch);
   assert.deepEqual(JSON.parse(JSON.stringify(patches)),[{autoHideNonGit:true}]);
 
-  // Return to a Git Session: even with hide enabled the compact Git icon reappears without a cross.
   t.selected.value='one';t.render(p);await t.settle();
-  const gitCompact=t.render(p);
-  assert.notEqual(gitCompact,null);
-  assert.equal(readVirtualDom(gitCompact,n=>n.props?.className==='dgc-git-cross').length,0);
+  assert.notEqual(t.render(p),null,'Git Sessions keep showing the section even with auto-hide enabled');
   t.selected.value='two';t.render(p);await t.settle();
   assert.equal(t.render(p),null);
   t.unmount(tab);t.unmount(p);
 
   const persisted=clientHarness({initial:'two',initialHide:true});
-  const persistedPill=persisted.mount('shell.overlay');persisted.render(persistedPill);await persisted.settle();
+  const persistedPill=persisted.mount('conversation.session.panel.section');persisted.render(persistedPill);await persisted.settle();
   assert.equal(persisted.render(persistedPill),null,'restarting Client honors persisted preference');
   persisted.unmount(persistedPill);
 });
@@ -688,28 +626,31 @@ test('Non-Git panel folds to crossed Git icon, drags and respects automatic hide
 test('Branch tooltip uses full name, and icon action sizing plus max width are constrained',async()=>{
   const fullBranch='feature/very-long-branch-name-for-refactoring-with-extra-details';
   const t=clientHarness({branchName:fullBranch});
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();
   const branch=readVirtualDom(t.render(p),n=>n.props?.className==='dgc-branch')[0];
   assert.equal(branch.props.title,fullBranch);
   assert.equal(branch.props.title,textOf(branch),'tooltip contains the complete branch, even when CSS truncates it');
   assert.notEqual(branch.props.title,'/example/repo-one');
   const css=t.styleTags[0].textContent;
-  assert.match(css,/\.dgc-card\{[^}]*width:max-content;min-width:102px;max-width:none/);
-   assert.match(css,/\.dgc-numbers\{[^}]*width:max-content;max-width:100%/);
-   assert.match(css,/\.dgc-feedback\{[^}]*display:flex;flex-direction:column/);
-   assert.doesNotMatch(css,/\.dgc-feedback\{[^}]*\bwidth:max-content/);
-   assert.match(css,/\.dgc-countdown-track\{width:100%/);
-   assert.match(css,/\.dgc-countdown-fill\{width:100%/);
-   assert.match(css,/\.dgc-result-metrics\{[^}]*white-space:nowrap;width:max-content;max-width:none;overflow:visible;text-overflow:clip/);
+  assert.match(css,/\.dgc-panel\{[^}]*width:100%;min-width:0;box-sizing:border-box;padding:0 6px/);
+  assert.match(css,/\.dgc-repository-name\{[^}]*max-width:100%/);
+  assert.match(css,/\.dgc-numbers\{[^}]*width:max-content;max-width:100%/);
+  assert.match(css,/\.dgc-feedback\{[^}]*display:flex;flex-direction:column/);
+  assert.doesNotMatch(css,/\.dgc-feedback\{[^}]*\bwidth:max-content/);
+  assert.match(css,/\.dgc-countdown-track\{width:100%/);
+  assert.match(css,/\.dgc-countdown-fill\{width:100%/);
+  assert.match(css,/\.dgc-result-metrics\{[^}]*white-space:normal;overflow-wrap:anywhere/);
   assert.match(css,/\.dgc-actions \.dgc-primary,\.dgc-actions \.dgc-secondary\{[^}]*width:36px;height:36px/);
   assert.match(css,/\.dgc-actions\{[^}]*justify-content:flex-start/);
+  assert.doesNotMatch(css,/\.dgc-root|\.dgc-card|\.dgc-fold|\.dgc-collapsed-trigger|position:absolute/,
+    'section styling must not reintroduce a floating positioned layer');
   t.unmount(p);
 });
 
 
 test('successful commit shows only monospaced summary, ordinary-font subject, optional monospaced metrics, and ten-second countdown',async()=>{
   const t=clientHarness({initialShowTokens:true,initialColor:'#ec8400'});
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();t.render(pill);
   const button=readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0];
   await button.props.onClick();
@@ -745,11 +686,11 @@ test('successful commit shows only monospaced summary, ordinary-font subject, op
 
 test('success notice hover pauses dismissal and progress, then resumes remaining duration',async()=>{
   const t=clientHarness({initialShowTokens:true,fakeNow:100000});
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();t.render(pill);
   const press=readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0];
   await press.props.onClick();
-  const card=readVirtualDom(t.render(pill),node=>node.props?.className==='dgc-card')[0];
+  const card=readVirtualDom(t.render(pill),node=>node.props?.className==='dgc-panel')[0];
   const bar=()=>readVirtualDom(t.render(pill),node=>node.props?.className==='dgc-countdown-fill')[0];
   assert.equal(bar().props.style.animationPlayState,'running');
   t.advanceTime(3750);
@@ -771,9 +712,9 @@ test('success notice hover pauses dismissal and progress, then resumes remaining
 
 test('success notice starts paused if the cursor is already over the card',async()=>{
   const t=clientHarness({fakeNow:100000});
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();t.render(pill);
-  const card=readVirtualDom(t.render(pill),node=>node.props?.className==='dgc-card')[0];
+  const card=readVirtualDom(t.render(pill),node=>node.props?.className==='dgc-panel')[0];
   card.props.onMouseEnter();
   await readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0].props.onClick();
   const bar=()=>readVirtualDom(t.render(pill),node=>node.props?.className==='dgc-countdown-fill')[0];
@@ -787,32 +728,12 @@ test('success notice starts paused if the cursor is already over the card',async
   t.unmount(pill);
 });
 
-test('bundle-detail reset works without an active session and follows DSH language',async()=>{
-  const t=clientHarness({initial:null,initialPosition:{right:325,top:210}});
-  const detail=t.mount('plugins.bundle.config');
-  let page=t.render(detail,{view:'page'});
-  assert.equal(t.slotEntries.get('plugins.bundle.config')?.key,'@ibobbyts/dsh-git-commit');
-  assert.equal(readVirtualDom(page,matchButton('Reset floating window position')).length,1);
-  t.locale.setLocale('zh');
-  page=t.render(detail,{view:'page'});
-  const reset=readVirtualDom(page,matchButton('恢复浮窗默认位置'))[0];
-  assert.ok(reset,'plugin-detail button updates when the host locale switches');
-  reset.props.onClick();
-  await t.settle();
-  assert.equal(t.saved.floatingPosition,null);
-  const saves=t.calls.filter(x=>x.method==='saveSettings'&&'floatingPosition' in x.payload.patch);
-  assert.equal(saves.length,1);
-  assert.equal(saves[0].payload.cwd,undefined,
-    'global reset must work without any active Git repository/session');
-  t.unmount(detail);
-});
-
 test('repeated hover cycles never seek the progress animation or exhaust its track',async()=>{
   const t=clientHarness({initialShowTokens:true,fakeNow:200000});
-  const pill=t.mount('shell.overlay');
+  const pill=t.mount('conversation.session.panel.section');
   t.render(pill);await t.settle();t.render(pill);
   await readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0].props.onClick();
-  const card=readVirtualDom(t.render(pill),n=>n.props?.className==='dgc-card')[0];
+  const card=readVirtualDom(t.render(pill),n=>n.props?.className==='dgc-panel')[0];
   const bar=()=>readVirtualDom(t.render(pill),n=>n.props?.className==='dgc-countdown-fill')[0];
   const track=()=>readVirtualDom(t.render(pill),n=>n.props?.className==='dgc-countdown-track');
   const initialKey=readVirtualDom(t.render(pill),n=>n.props?.className==='dgc-feedback')[0].props.key;
@@ -838,9 +759,9 @@ test('repeated hover cycles never seek the progress animation or exhaust its tra
   t.unmount(pill);
 });
 
-test('settings automatically persist Show token details and Countdown color, synchronized with floating panel',async()=>{
+test('settings automatically persist Show token details and Countdown color, synchronized with the Session panel section',async()=>{
   const t=clientHarness();
-  const pill=t.mount('shell.overlay');t.render(pill);await t.settle();t.render(pill);
+  const pill=t.mount('conversation.session.panel.section');t.render(pill);await t.settle();t.render(pill);
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   let form=switchTab(t.render,tab,'Global');
   const tokenLabel=readVirtualDom(form,n=>n.type==='label'&&textOf(n).includes('Show token details'))[0];
@@ -871,7 +792,7 @@ test('settings automatically persist Show token details and Countdown color, syn
 
 test('commit confirmation remains two lines without tokens when details disabled, and expires after ten seconds',async()=>{
   const t=clientHarness();
-  const pill=t.mount('shell.overlay');t.render(pill);await t.settle();t.render(pill);
+  const pill=t.mount('conversation.session.panel.section');t.render(pill);await t.settle();t.render(pill);
   await readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0].props.onClick();
   const shown=t.render(pill);
   assert.equal(readVirtualDom(shown,n=>n.props?.className==='dgc-result-head').length,1);
@@ -884,117 +805,68 @@ test('commit confirmation remains two lines without tokens when details disabled
 });
 
 
-test('expanded panel drags from dividers and gaps without capturing text or controls',async()=>{
+test('Session section renders a responsive body without drag, fold or nested scrolling controls', async () => {
   const cwd='/example/repo-one';
-  const t=clientHarness({simulateDom:true,subrepositories:{[cwd]:[{root:cwd+'/child',name:'child',relativePath:'child'}]},
+  const t=clientHarness({subrepositories:{[cwd]:[{root:cwd+'/child',name:'child',relativePath:'child'}]},
     includeSubrepositories:{[cwd]:true}});
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();t.render(p);await t.settle();
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();t.render(p);await t.settle();t.render(p);
   const dom=t.render(p);
-  const card=readVirtualDom(dom,n=>n.props?.className==='dgc-card dgc-card-multi')[0];
-  const divider=readVirtualDom(card,n=>n.type==='hr')[0];
-  const settings=readVirtualDom(card,matchButton('Commit settings'))[0];
-  const marked=readVirtualDom(card,n=>n.props?.['data-dgc-panel-text']!==undefined);
-  assert.deepEqual(marked.map(textOf),['main','+268','-141','child','main','+268','-141']);
-  assert.equal(readVirtualDom(card,n=>n.props?.className==='dgc-grip').length,0);
-  let captured=0,prevented=0;
-  const currentTarget={closest:()=>dom.props.ref.current,setPointerCapture(){captured++;},releasePointerCapture(){}};
-  const start={button:0,isPrimary:true,pointerId:19,clientX:300,clientY:300,currentTarget,preventDefault(){prevented++;}};
-  const press=(node,selector,override={})=>card.props.onPointerDown({...start,...override,target:{closest(query){
-    return query.split(', ').includes(selector) ? node : null;
-  }}});
-  for(const node of marked) press(node,'[data-dgc-panel-text]');
-  press(settings,'button'); // closest() also covers the button's nested icon.
-  press(divider,'hr',{button:2});
-  press(divider,'hr',{isPrimary:false});
-  card.props.onPointerMove({...start,clientX:275,clientY:265});
-  assert.equal(t.render(p).props.style.top,undefined);
-  assert.equal(captured,0);
-  assert.equal(prevented,0);
-  settings.props.onClick();
-  assert.equal(t.opened.length,1);
-
-  press(divider,'hr');
-  card.props.onPointerMove({...start,clientX:299,clientY:299});
-  assert.equal(t.render(p).props.style.top,undefined,'small movements do not drag the panel');
-  card.props.onPointerCancel({...start,pointerId:20});
-  card.props.onPointerMove({...start,clientX:275,clientY:265});
-  card.props.onLostPointerCapture(start);
-  card.props.onPointerUp(start);
-  await t.settle();
-  assert.equal(t.render(p).props.style.right,49);
-  assert.equal(t.render(p).props.style.top,347);
-  assert.equal(captured,1);
-  assert.equal(prevented,1);
-  assert.equal(t.calls.filter(x=>x.method==='saveSettings'&&'floatingPosition' in x.payload.patch).length,1);
+  assert.equal(dom.props.className,'dgc-panel');
+  assert.equal(dom.props.style,undefined,'no absolute overlay coordinates');
+  assert.equal(readVirtualDom(dom,n=>n.props?.className==='dgc-batch-bar').length,1);
+  assert.equal(readVirtualDom(dom,n=>n.props?.className==='dgc-repository-list').length,1);
+  assert.equal(readVirtualDom(dom,n=>n.props?.className==='dgc-repository-list')[0].props.hidden,undefined,
+    'the official panel scrolls the section; the repository list is never folded internally');
+  assert.equal(readVirtualDom(dom,matchButton('Collapse Git commit')).length,0);
+  assert.equal(readVirtualDom(dom,n=>n.props?.className?.includes('collapsed')).length,0);
+  assert.equal(readVirtualDom(dom,n=>n.props?.className?.includes('dgc-git-cross')).length,0);
+  assert.deepEqual(readVirtualDom(dom,n=>n.props?.['data-dgc-panel-text']!==undefined).map(textOf).slice(0,6),
+    ['main','+268','-141','child','main','+268']);
+  const settings=readVirtualDom(dom,matchButton('Commit settings'));
+  assert.equal(settings.length,1);
+  settings[0].props.onClick();
+  assert.deepEqual(t.opened,['gitCommitSettings']);
+  assert.equal(p.dismissed,1);
+  assert.equal(t.calls.filter(x=>x.method==='saveSettings'&&'floatingPosition' in x.payload.patch).length,0);
   t.unmount(p);
 });
 
-test('floating panel is clamped on all four sides using actual parent dimensions and persists completed drags',async()=>{
-  const t=clientHarness({simulateDom:true});
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();
-  t.render(p);
-  const card=readVirtualDom(t.render(p),n=>n.props?.className==='dgc-card')[0];
-  const root={offsetTop:382,offsetWidth:180,offsetHeight:120,offsetParent:t.container};
-  const el={closest:()=>root,setPointerCapture(){},releasePointerCapture(){}};
-  const start={button:0,isPrimary:true,pointerId:40,clientX:300,clientY:300,currentTarget:el,
-    target:{closest:()=>null},preventDefault(){}};
-  card.props.onPointerDown(start);
-  card.props.onPointerMove({...start,clientX:-9999,clientY:-9999});
-  let rootDom=t.render(p);
-  assert.equal(rootDom.props.style.right,614,'left limit = 800-180-6');
-  assert.equal(rootDom.props.style.top,6,'top limit');
-  card.props.onPointerMove({...start,clientX:9999,clientY:9999});
-  rootDom=t.render(p);
-  assert.equal(rootDom.props.style.right,6,'right limit');
-  assert.equal(rootDom.props.style.top,474,'bottom limit = 600-120-6');
-  card.props.onPointerUp(start);
-  await t.settle();
-  const saves=t.calls.filter(x=>x.method==='saveSettings'&&'floatingPosition' in x.payload.patch);
-  assert.equal(saves.length,1,'one write per completed drag, not per pointer frame');
-  assert.deepEqual(JSON.parse(JSON.stringify(saves[0].payload.patch.floatingPosition)),{right:6,top:474});
-  assert.deepEqual(JSON.parse(JSON.stringify(t.saved.floatingPosition)),{right:6,top:474});
+test('Session section follows its scoped sessionId prop and stops rendering for an absent Session', async () => {
+  const t=clientHarness({fakeNow:1000});
+  const p=t.mount('conversation.session.panel.section');
+  t.render(p,{sessionId:'one'});await t.settle();
+  let dom=t.render(p,{sessionId:'one'});
+  assert.equal(readVirtualDom(dom,n=>n.props?.className==='dgc-branch')[0].props.title,'main');
+  assert.equal(dom.props['data-dgc-presentation'],'docked');
+  // The slot supplies the Session; an unrelated sidebar selection is irrelevant.
+  t.selected.value='two';
+  dom=t.render(p,{sessionId:'one',presentation:'overlay'});
+  assert.equal(dom.props['data-dgc-presentation'],'overlay');
+  assert.equal(readVirtualDom(dom,n=>n.props?.className==='dgc-branch')[0].props.title,'main');
+  assert.ok(t.calls.filter(c=>c.method==='status').every(c=>c.payload.cwd==='/example/repo-one'));
+  assert.equal(t.render(p,{sessionId:undefined}),null,'absent Session renders no section content');
+  t.advanceTime(30000); const before=t.calls.length; t.fireIntervals(900); await t.settle();
+  assert.equal(t.calls.filter(c=>c.method==='status').length>0,true);
+  assert.ok(t.calls.slice(before).every(c=>c.payload.cwd==='/example/repo-one'),'polling remains on the scoped Session');
   t.unmount(p);
 });
 
-test('saved position hydrates on next mount; resize snaps inside viewport and reset button returns default',async()=>{
-  const t=clientHarness({simulateDom:true,initialPosition:{right:230,top:280}});
-  const pill=t.mount('shell.overlay');t.render(pill);await t.settle();
-  let dom=t.render(pill);
-  assert.equal(dom.props.style.right,230);
-  assert.equal(dom.props.style.top,280);
-  t.resize(330,210);
-  dom=t.render(pill);
-  assert.equal(dom.props.style.right,144,'left is 6px inside the smaller container');
-  assert.equal(dom.props.style.top,84,'bottom is 6px inside the smaller container');
-  await t.settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(t.saved.floatingPosition)),{right:144,top:84});
-  const settings=t.mount('sidebar.right.pane.tab');t.render(settings);await t.settle();
-  assert.equal(readVirtualDom(switchTab(t.render,settings,'Global'),
-    matchButton('Reset floating window position')).length,0,'sidebar must not contain the button');
-  assert.equal(t.slotEntries.get('plugins.bundle.config')?.key,manifest.name,
-    'the plugin detail config slot must be keyed by its exact npm package name');
-  const detail=t.mount('plugins.bundle.config');
-  assert.equal(t.render(detail,{view:'summary'}),null,'bundle list view stays compact');
-  const button=readVirtualDom(t.render(detail,{view:'page'}),
-    matchButton('Reset floating window position'))[0];
-  assert.ok(button,'native Plugins bundle details page exposes position reset');
-  button.props.onClick();
-  await t.settle();
-  assert.equal(t.saved.floatingPosition,null,'reset persists default marker');
-  dom=t.render(pill);
-  assert.equal(dom.props.style.bottom,98);
-  assert.equal(dom.props.style.right,24);
-  // On a short window the default bottom anchor can put the panel above the top;
-  // the next measured size-change event must keep it visible.
-  t.resize(250,90);
-  dom=t.render(pill);
-  assert.ok(dom.props.style.top>=6,'default is re-clamped if it does not fit');
-  t.unmount(pill);t.unmount(settings);t.unmount(detail);
+test('settings tab derives its working directory from its own slot sessionId without the section mounted', async () => {
+  const t=clientHarness();
+  const tab=t.mount('sidebar.right.pane.tab');
+  t.render(tab);await t.settle();t.render(tab);
+  assert.ok(t.calls.some(c=>c.method==='settings'&&c.payload.cwd==='/example/repo-one'));
+  assert.equal(namedSelect(t.render(tab),'Repository model')!==undefined,true);
+  t.selected.value='two';t.render(tab);await t.settle();t.render(tab);
+  assert.ok(t.calls.some(c=>c.method==='settings'&&c.payload.cwd==='/example/plain-directory'));
+  assert.match(textOf(t.render(tab)),/Global commit instruction/);
+  assert.match(textOf(switchTab(t.render,tab,'Repository')),/Not a git repository/);
+  t.unmount(tab);
 });
 
 test('push follows commit, merge uses a single dual-icon button, and all three timers are independent', async () => {
   const t = clientHarness({branchName:'feature/actions',defaultBranch:'trunk',fakeNow:100000});
-  const pill = t.mount('shell.overlay');t.render(pill);await t.settle();
+  const pill = t.mount('conversation.session.panel.section');t.render(pill);await t.settle();
   let dom = t.render(pill);
   assert.equal(readVirtualDom(dom,matchButton('Push commits')).length,0);
   const merge = readVirtualDom(dom,matchButton('Merge and delete branch'))[0];
@@ -1035,7 +907,7 @@ test('push follows commit, merge uses a single dual-icon button, and all three t
 
 test('already-current push shows its own localized message with commit-message style and countdown', async () => {
   const t=clientHarness({actionResults:{push:{success:true,upToDate:true}}});
-  const pill=t.mount('shell.overlay');t.render(pill);await t.settle();t.render(pill);
+  const pill=t.mount('conversation.session.panel.section');t.render(pill);await t.settle();t.render(pill);
   await readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0].props.onClick();
   await readVirtualDom(t.render(pill),matchButton('Push commits'))[0].props.onClick();
   let dom=t.render(pill);
@@ -1051,7 +923,7 @@ test('push and merge failures have separate timed alerts without clearing the co
   const t=clientHarness({branchName:'feature/actions',actionResults:{
     push:{success:false,error:'remote rejected'},mergeAndDelete:{success:false,error:'merge conflict; source retained'},
   }});
-  const pill=t.mount('shell.overlay');t.render(pill);await t.settle();t.render(pill);
+  const pill=t.mount('conversation.session.panel.section');t.render(pill);await t.settle();t.render(pill);
   await readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0].props.onClick();
   await readVirtualDom(t.render(pill),matchButton('Push commits'))[0].props.onClick();
   await readVirtualDom(t.render(pill),matchButton('Merge and delete branch'))[0].props.onClick();
@@ -1061,7 +933,7 @@ test('push and merge failures have separate timed alerts without clearing the co
   assert.match(textOf(dom),/Merge and delete failed: merge conflict/);
   assert.equal(readVirtualDom(dom,n=>n.props?.role==='alert').length,2);
   assert.equal(readVirtualDom(dom,n=>n.props?.role==='progressbar').length,3);
-  const card=readVirtualDom(dom,n=>n.props?.className==='dgc-card')[0];
+  const card=readVirtualDom(dom,n=>n.props?.className==='dgc-panel')[0];
   card.props.onMouseEnter();dom=t.render(pill);
   assert.ok(readVirtualDom(dom,n=>n.props?.className==='dgc-countdown-fill').every(n=>n.props.style.animationPlayState==='paused'));
   t.fireExpiry();assert.equal(readVirtualDom(t.render(pill),n=>n.props?.role==='progressbar').length,3);
@@ -1073,13 +945,13 @@ test('push and merge failures have separate timed alerts without clearing the co
 test('default branches hide merge action and late follow-up responses do not leak into another session', async () => {
   for (const name of ['main','master','trunk']) {
     const t=clientHarness({branchName:name,defaultBranch:name});
-    const pill=t.mount('shell.overlay');t.render(pill);await t.settle();
+    const pill=t.mount('conversation.session.panel.section');t.render(pill);await t.settle();
     assert.equal(readVirtualDom(t.render(pill),matchButton('Merge and delete branch')).length,0);
     t.unmount(pill);
   }
   let release;
   const t=clientHarness({actionResults:{push:()=>new Promise(resolve=>{release=resolve;})}});
-  const pill=t.mount('shell.overlay');t.render(pill);await t.settle();t.render(pill);
+  const pill=t.mount('conversation.session.panel.section');t.render(pill);await t.settle();t.render(pill);
   await readVirtualDom(t.render(pill),matchButton('Stage and commit all changes'))[0].props.onClick();
   const push=readVirtualDom(t.render(pill),matchButton('Push commits'))[0];
   const pending=push.props.onClick();
@@ -1099,7 +971,7 @@ test('Git workspaces show discovered child rows by default and disambiguate repe
     root: cwd + '/' + relativePath, relativePath, name: relativePath.split('/').at(-1),
   }));
   const t = clientHarness({subrepositories:{[cwd]:entries}});
-  const p = t.mount('shell.overlay'), tab = t.mount('sidebar.right.pane.tab');
+  const p = t.mount('conversation.session.panel.section'), tab = t.mount('sidebar.right.pane.tab');
   t.render(p); await t.settle(); t.render(tab); await t.settle();
   switchTab(t.render, tab, 'Repository'); await t.settle();
   const repoSettings = t.render(tab);
@@ -1123,7 +995,7 @@ test('non-Git workspaces show selected repositories and batch commit only those 
       ? { success: true, status: 'success', hash: 'a1b2c3d', message: 'test: nested result', additions: 1, deletions: 0 }
       : { success: false, status: 'failure', error: 'hook rejected' },
   });
-  const panel = t.mount('shell.overlay'), tab = t.mount('sidebar.right.pane.tab');
+  const panel = t.mount('conversation.session.panel.section'), tab = t.mount('sidebar.right.pane.tab');
   const button = (dom, label) => readVirtualDom(dom, matchButton(label))[0];
   const panelRows = dom => readVirtualDom(dom, node => node.type === 'section' && node.props?.className === 'dgc-repository');
   const paths = dom => panelRows(dom).map(node => node.props['aria-label']);
@@ -1137,13 +1009,7 @@ test('non-Git workspaces show selected repositories and batch commit only those 
     assert.match(textOf(row), /feature.*\+268.*-141/);
     assert.equal(button(row, 'Stage and commit all changes').props.disabled, false);
   }
-  button(initial, 'Collapse Git commit').props.onClick({ currentTarget: { closest: () => null } });
-  const collapsed = t.render(panel);
-  assert.equal(readVirtualDom(collapsed, node => node.props?.className === 'dgc-repository-list')[0].props.hidden, true);
-  assert.equal(readVirtualDom(collapsed, node => node.props?.className === 'dgc-git-cross').length, 0);
-  button(collapsed, 'Git commit').props.onClick();
-  assert.deepEqual(paths(t.render(panel)), entries.map(entry => entry.relativePath));
-  button(t.render(panel), 'Commit settings').props.onClick();
+  button(initial, 'Commit settings').props.onClick();
   assert.equal(t.opened.at(-1), 'gitCommitSettings');
 
   t.render(tab); await t.settle(); t.render(tab);
@@ -1176,7 +1042,7 @@ test('inclusion toggles reuse discovery, preserve main feedback, and move the on
   const children = [{ root: cwd + '/child', name: 'child', relativePath: 'child' }];
   const result = Promise.withResolvers();
   const t = clientHarness({ subrepositories: { [cwd]: children }, includeSubrepositories: { [cwd]: false }, commitResult: () => result.promise });
-  const p = t.mount('shell.overlay'), tab = t.mount('sidebar.right.pane.tab');
+  const p = t.mount('conversation.session.panel.section'), tab = t.mount('sidebar.right.pane.tab');
   t.render(p); await t.settle(); t.render(tab); await t.settle();
   const refresh = async () => { await t.settle(); t.render(p); await t.settle(); return t.render(p); };
   const settings = matchButton('Commit settings');
@@ -1221,7 +1087,7 @@ test('the first scoped status is fetched after an older unscoped reply is discar
   const t = clientHarness({ fakeNow: 1000, statusResponse: (request, status) => request.workspaceCwd
     ? { ...status, branch: 'feature/status', additions: 7, deletions: 3 }
     : initial.promise });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   try {
     t.render(panel); await t.settle();
     assert.deepEqual(t.calls.filter(call => call.method === 'status').map(call => call.payload.workspaceCwd), [undefined]);
@@ -1245,7 +1111,7 @@ test('a transient status failure keeps the last snapshot and recovers without a 
     if (phase === 'failed') throw new Error('temporary status failure');
     return phase === 'recovered' ? { ...status, branch: 'updated', additions: 8, deletions: 2 } : status;
   } });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   try {
     t.render(panel); await t.settle(); t.render(panel);
     const tick = async ms => { t.advanceTime(ms); t.fireIntervals(900); await t.settle(); return textOf(t.render(panel)); };
@@ -1275,7 +1141,7 @@ test('a late poll does not replace the status read after a commit', async () => 
     if (++reads === 2) return poll.promise;
     return reads === 1 ? status : { ...status, additions: 0, deletions: 0 };
   } });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   try {
     t.render(panel); await t.settle(); t.render(panel);
     t.advanceTime(31000); t.fireIntervals(900); await t.settle();
@@ -1293,7 +1159,7 @@ test('a late poll does not replace the status read after a commit', async () => 
 test('initial status without a snapshot does not look like a clean worktree', async () => {
   const pending = Promise.withResolvers();
   const t = clientHarness({ statusResponse: () => pending.promise });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   try {
     t.render(panel); await t.settle();
     const text = textOf(t.render(panel));
@@ -1306,7 +1172,7 @@ test('background inventory and status polls publish only changed values', async 
   const cwd = '/example/repo-one';
   const children = [{ root: cwd + '/child', name: 'child', relativePath: 'child' }];
   const t = clientHarness({ fakeNow: 1000, subrepositories: { [cwd]: children }, includeSubrepositories: { [cwd]: true } });
-  const p = t.mount('shell.overlay'), tab = t.mount('sidebar.right.pane.tab');
+  const p = t.mount('conversation.session.panel.section'), tab = t.mount('sidebar.right.pane.tab');
   t.render(p); await t.settle(); t.render(tab); await t.settle(); t.render(p); await t.settle();
   const before = [p.stateChanges, tab.stateChanges];
   const beforeQueries = t.calls.length;
@@ -1328,7 +1194,7 @@ test('only checked subrepositories are shown and batched, and the last unchecked
   const cwd = '/example/repo-one';
   const entries = ['area-a/tool', 'area-b/tool'].map(relativePath => ({ root: cwd + '/' + relativePath, relativePath, name: 'tool' }));
   const t = clientHarness({ subrepositories: { [cwd]: entries }, includeSubrepositories: { [cwd]: true } });
-  const p = t.mount('shell.overlay');
+  const p = t.mount('conversation.session.panel.section');
   let tab = t.mount('sidebar.right.pane.tab');
   t.render(p); await t.settle(); t.render(tab); await t.settle();
   const checkboxes = () => readVirtualDom(t.render(tab), node => node.type === 'li').map(row => ({
@@ -1379,7 +1245,7 @@ test('ignore subpaths sits before the inventory and saves add, remove and defaul
     }
     return value;
   } });
-  const panel = t.mount('shell.overlay'), settings = t.mount('sidebar.right.pane.tab');
+  const panel = t.mount('conversation.session.panel.section'), settings = t.mount('sidebar.right.pane.tab');
   const button = (label) => readVirtualDom(t.render(settings), node => node.type === 'button' &&
     (textOf(node) === label || node.props['aria-label'] === label))[0];
   const input = () => readVirtualDom(t.render(settings), node => node.type === 'input' &&
@@ -1455,7 +1321,7 @@ test('a subrepository refused by Git\'s ownership check shows a short localized 
     scanError: 'models/medleyvox/code: Git refused the directory (dubious ownership; see safe.directory)',
     scanErrorKind: 'unsafe_directory', scanErrorPath: 'models/medleyvox/code',
   }) });
-  const panel = t.mount('shell.overlay'), settings = t.mount('sidebar.right.pane.tab');
+  const panel = t.mount('conversation.session.panel.section'), settings = t.mount('sidebar.right.pane.tab');
   const alerts = dom => readVirtualDom(dom, node => node.props?.role === 'alert').map(textOf);
   try {
     t.render(panel); await t.settle(); t.render(panel);
@@ -1472,7 +1338,7 @@ test('a subrepository refused by Git\'s ownership check shows a short localized 
 
 test('regular commit stays enabled when the previous Host reports line changes without hasChanges', async () => {
   const t = clientHarness({ legacyStatus: true, statusResponse: (_request, status) => ({ ...status, additions: 154, deletions: 93 }) });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   try {
     t.render(panel); await t.settle(); t.render(panel); await t.settle();
     const dom = t.render(panel);
@@ -1493,7 +1359,7 @@ test('batch commit skips clean previous Host statuses but includes zero-line sta
   const t = clientHarness({ legacyStatus: true, subrepositories: { [cwd]: [staged] },
     statusResponse: ({ cwd: root }, status) => ({ ...status, additions: 0, deletions: 0, stagedFiles: root === staged.root ? 1 : 0 }),
   });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   try {
     t.render(panel); await t.settle(); t.render(panel); await t.settle();
     await readVirtualDom(t.render(panel), matchButton('Commit all repositories'))[0].props.onClick();
@@ -1512,7 +1378,7 @@ test('the batch button is hidden unless subrepositories are enabled and found', 
   for (const { name, enabled, entries } of cases) {
     await t.test(name, async () => {
       const h = clientHarness({ subrepositories: { [cwd]: entries }, includeSubrepositories: { [cwd]: enabled } });
-      const p = h.mount('shell.overlay');
+      const p = h.mount('conversation.session.panel.section');
       h.render(p); await h.settle();
       const dom = h.render(p);
       assert.equal(readVirtualDom(dom, matchButton('Commit all repositories')).length, 0);
@@ -1537,7 +1403,7 @@ test('commit all checks current status before dispatch and starts dirty roots in
       return { ...previous, ...cleanStatus, hasChanges: root === edited };
     },
   });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   t.render(panel); await t.settle(); t.render(panel); await t.settle();
   const roots = () => t.calls.filter(call => call.method === 'commit').map(call => call.payload.cwd);
   batchRead = true;
@@ -1561,7 +1427,7 @@ test('pending batch preflight never commits into a previous session', async () =
     statusResponse: ({ workspaceCwd }, value) => preflight && workspaceCwd === cwd
       ? pending.promise.then(() => value) : value,
   });
-  const panel = t.mount('shell.overlay');
+  const panel = t.mount('conversation.session.panel.section');
   t.render(panel); await t.settle(); t.render(panel); await t.settle();
   preflight = true;
   const done = readVirtualDom(t.render(panel), matchButton('Commit all repositories'))[0].props.onClick();
@@ -1578,7 +1444,7 @@ test('commit all reports independent outcomes and silently handles a repository 
   const entries=['child-a','child-b'].map(name=>({root:cwd+'/'+name,name,relativePath:name}));
   const responses=new Map([cwd,...entries.map(x=>x.root)].map(root=>[root,Promise.withResolvers()]));
   const t=clientHarness({subrepositories:{[cwd]:entries}, includeSubrepositories:{[cwd]:true},commitResult:({cwd})=>responses.get(cwd).promise});
-  const p=t.mount('shell.overlay');
+  const p=t.mount('conversation.session.panel.section');
   t.render(p);await t.settle();t.render(p);await t.settle();t.render(p);
   const dom=t.render(p);
   const batch=readVirtualDom(dom,matchButton('Commit all repositories'))[0];
@@ -1606,7 +1472,7 @@ test('commit all reports independent outcomes and silently handles a repository 
 
 test('global and explicit repository settings edit one concurrency value per selected model', async ()=>{
   const t=clientHarness({initialGlobalModel:{provider:'mock',model:'m'}});
-  const p=t.mount('shell.overlay');t.render(p);await t.settle();
+  const p=t.mount('conversation.session.panel.section');t.render(p);await t.settle();
   const tab=t.mount('sidebar.right.pane.tab');t.render(tab);await t.settle();
   const field=dom=>readVirtualDom(dom,n=>n.type==='input'&&n.props['aria-label']==='Concurrency')[0];
   assert.equal(field(t.render(tab)),undefined,'inheriting repositories have no independent field');
@@ -1629,7 +1495,7 @@ test('global and explicit repository settings edit one concurrency value per sel
 
 test('only the global settings show Retry count immediately below Concurrency', async () => {
   const t=clientHarness({initialRepositoryModel:{provider:'mock',model:'m'}});
-  const pill=t.mount('shell.overlay'); t.render(pill); await t.settle();
+  const pill=t.mount('conversation.session.panel.section'); t.render(pill); await t.settle();
   const tab=t.mount('sidebar.right.pane.tab'); t.render(tab); await t.settle();
   const findRetry=dom=>readVirtualDom(dom,n=>n.type==='input'&&n.props['aria-label']==='Retry count')[0];
   assert.equal(findRetry(t.render(tab)),undefined);
