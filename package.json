@@ -1,6 +1,6 @@
 {
   "name": "@ibobbyts/dsh-git-commit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Floating Git stats and AI commits with native DSH LLM, authenticated RPC, settings and shared service",
   "icon": "./icon.svg",
@@ -57,12 +57,12 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1 || 0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.4",
     "react": "^19.3.1"
   },
   "engines": {
     "node": ">=22.22.1",
-    "dsh": "0.3.0-rc.1 || 0.3.0-rc.2"
+    "dsh": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.4"
   },
   "repository": {
     "type": "git",
@@ -93,16 +93,16 @@
     "@types/react": "~19.3.0",
     "react": "^19.3.1",
     "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-agent-default-model": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-scope": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.2"
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-agent-default-model": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.4"
   }
 }
