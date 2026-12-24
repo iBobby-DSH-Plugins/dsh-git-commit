@@ -1,6 +1,6 @@
 {
   "name": "@ibobbyts/dsh-git-commit",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "module",
   "description": "Git stats and AI commits in DSH's Session panel with native DSH LLM, authenticated RPC, settings and shared service",
   "icon": "./icon.svg",
